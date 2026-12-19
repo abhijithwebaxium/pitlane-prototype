@@ -1,0 +1,881 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Core enums ───────────────────────────────────────────────────────────────
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum ShopStatus {
+  ACTIVE
+  SUSPENDED
+  DRAFT
+  UNDER_REVIEW
+  REJECTED
+}
+
+enum MembershipRole {
+  PLATFORM_ADMIN
+  SHOP_OWNER
+  MANAGER
+  TECHNICIAN
+  FRONT_DESK
+  FINANCE
+}
+
+enum MembershipStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+}
+
+enum PricingType {
+  FIXED
+  PER_SQ_FT
+  PER_PANEL
+}
+
+enum JobStatus {
+  DRAFT
+  CHECKED_IN
+  ASSIGNED
+  IN_PROGRESS
+  QUALITY_CHECK
+  READY_FOR_HANDOVER
+  COMPLETED
+  ON_HOLD
+  CANCELLED
+}
+
+enum PhotoKind {
+  VEHICLE
+  BEFORE
+  DURING
+  AFTER
+}
+
+enum InvoiceStatus {
+  OPEN
+  PARTIALLY_PAID
+  PAID
+  VOID
+}
+
+enum CommunicationChannel {
+  WHATSAPP
+  SMS
+  PHONE
+  EMAIL
+  INTERNAL
+}
+
+// ─── Booking enums ────────────────────────────────────────────────────────────
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+enum BookingSource {
+  WALK_IN
+  PHONE
+  WHATSAPP
+  WEB
+  APP
+}
+
+// ─── CRM enums ────────────────────────────────────────────────────────────────
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  INTERESTED
+  QUOTED
+  CONVERTED
+  LOST
+}
+
+enum LeadSource {
+  WALK_IN
+  REFERRAL
+  SOCIAL_MEDIA
+  GOOGLE
+  PHONE
+  OTHER
+}
+
+enum QuoteStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+// ─── Inventory / Procurement enums ────────────────────────────────────────────
+
+enum StockMovementType {
+  IN
+  OUT
+  ADJUSTMENT
+  DAMAGE
+  RETURN
+}
+
+enum POStatus {
+  DRAFT
+  ORDERED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+// ─── Support enums ────────────────────────────────────────────────────────────
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TicketCategory {
+  TECHNICAL
+  BILLING
+  GENERAL
+  FEATURE_REQUEST
+  OTHER
+}
+
+// ─── Subscription enums ───────────────────────────────────────────────────────
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  PAUSED
+}
+
+// ─── Core models ──────────────────────────────────────────────────────────────
+
+model User {
+  id                      String                @id @default(uuid())
+  username                String                @unique
+  passwordHash            String
+  displayName             String
+  email                   String?
+  phone                   String?
+  status                  UserStatus            @default(ACTIVE)
+  memberships             ShopMembership[]
+  jobEvents               JobEvent[]
+  photos                  JobPhoto[]
+  completedChecklistItems JobChecklistItem[]
+  recordedApprovals       JobApproval[]
+  recordedPayments        Payment[]
+  recordedCommunications  JobCommunication[]
+  refreshTokens           RefreshToken[]
+  notifications           Notification[]
+  createdLeads            Lead[]                @relation("LeadCreatedBy")
+  createdLeadFollowups    LeadFollowup[]        @relation("FollowupCreatedBy")
+  doneLeadFollowups       LeadFollowup[]        @relation("FollowupDoneBy")
+  createdQuotes           LeadQuote[]
+  assignedTickets         Ticket[]              @relation("TicketAssignedTo")
+  createdTickets          Ticket[]              @relation("TicketCreatedBy")
+  ticketMessages          TicketMessage[]
+  stockMovements          StockMovement[]
+  createdPOs              PurchaseOrder[]
+  recordedExpenses        Expense[]
+  createdBookings         Booking[]
+  auditLogs               AuditLog[]
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  user      User      @relation(fields: [userId], references: [id])
+  createdAt DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+}
+
+model Shop {
+  id                    String                 @id @default(uuid())
+  name                  String
+  slug                  String                 @unique
+  status                ShopStatus             @default(ACTIVE)
+  phone                 String?
+  email                 String?
+  address               String?
+  timezone              String                 @default("Asia/Kolkata")
+  category              String?
+  workingHoursJson      Json?
+  offDaysJson           Json?
+  reviewNote            String?
+  futureSubscriptionKey String?
+  memberships           ShopMembership[]
+  departments           Department[]
+  services              Service[]
+  customers             Customer[]
+  vehicles              Vehicle[]
+  jobs                  Job[]
+  invoices              Invoice[]
+  bookings              Booking[]
+  leads                 Lead[]
+  products              Product[]
+  vendors               Vendor[]
+  purchaseOrders        PurchaseOrder[]
+  expenses              Expense[]
+  notifications         Notification[]
+  tickets               Ticket[]
+  subscriptionPlans     SubscriptionPlan[]
+  customerSubscriptions CustomerSubscription[]
+  stockMovements        StockMovement[]
+  auditLogs             AuditLog[]
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+}
+
+model ShopMembership {
+  id              String              @id @default(uuid())
+  shopId          String
+  userId          String
+  role            MembershipRole
+  status          MembershipStatus    @default(ACTIVE)
+  shop            Shop                @relation(fields: [shopId], references: [id])
+  user            User                @relation(fields: [userId], references: [id])
+  assignedJobs    Job[]               @relation("AssignedTechnician")
+  assignedLeads   Lead[]              @relation("LeadMembership")
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@unique([shopId, userId])
+  @@index([userId])
+}
+
+model Department {
+  id        String    @id @default(uuid())
+  shopId    String
+  name      String
+  code      String
+  active    Boolean   @default(true)
+  shop      Shop      @relation(fields: [shopId], references: [id])
+  services  Service[]
+  jobs      Job[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([shopId, code])
+}
+
+model Service {
+  id                    String                   @id @default(uuid())
+  shopId                String
+  departmentId          String
+  name                  String
+  normalizedName        String
+  description           String?
+  active                Boolean                  @default(true)
+  pricingType           PricingType              @default(FIXED)
+  unitPrice             Decimal                  @db.Decimal(12, 2)
+  requiresBeforePhoto   Boolean                  @default(false)
+  requiresAfterPhoto    Boolean                  @default(false)
+  shop                  Shop                     @relation(fields: [shopId], references: [id])
+  department            Department               @relation(fields: [departmentId], references: [id])
+  jobServices           JobService[]
+  bookingServices       BookingService[]
+  subscriptionServices  SubscriptionPlanService[]
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+
+  @@unique([shopId, departmentId, normalizedName])
+  @@index([shopId, active])
+}
+
+model Customer {
+  id                    String                 @id @default(uuid())
+  shopId                String
+  name                  String
+  phone                 String
+  normalizedPhone       String?
+  alternatePhone        String?
+  email                 String?
+  address               String?
+  notes                 String?
+  isArchived            Boolean                @default(false)
+  shop                  Shop                   @relation(fields: [shopId], references: [id])
+  vehicles              Vehicle[]
+  jobs                  Job[]
+  bookings              Booking[]
+  leads                 Lead[]
+  subscriptions         CustomerSubscription[]
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+
+  @@index([shopId, phone])
+  @@index([shopId, normalizedPhone])
+}
+
+model Vehicle {
+  id                           String                 @id @default(uuid())
+  shopId                       String
+  customerId                   String
+  registrationNumber           String
+  normalizedRegistrationNumber String
+  make                         String
+  model                        String
+  year                         Int?
+  color                        String?
+  notes                        String?
+  isArchived                   Boolean                @default(false)
+  shop                         Shop                   @relation(fields: [shopId], references: [id])
+  customer                     Customer               @relation(fields: [customerId], references: [id])
+  jobs                         Job[]
+  bookings                     Booking[]
+  subscriptions                CustomerSubscription[]
+  createdAt                    DateTime               @default(now())
+  updatedAt                    DateTime               @updatedAt
+
+  @@unique([shopId, normalizedRegistrationNumber])
+  @@index([shopId, customerId])
+}
+
+model Job {
+  id             String             @id @default(uuid())
+  shopId         String
+  departmentId   String
+  customerId     String
+  vehicleId      String
+  assignedToId   String?
+  bookingId      String?
+  status         JobStatus          @default(DRAFT)
+  description    String?
+  checkedInAt    DateTime?
+  completedAt    DateTime?
+  version        Int                @default(1)
+  shop           Shop               @relation(fields: [shopId], references: [id])
+  department     Department         @relation(fields: [departmentId], references: [id])
+  customer       Customer           @relation(fields: [customerId], references: [id])
+  vehicle        Vehicle            @relation(fields: [vehicleId], references: [id])
+  assignedTo     ShopMembership?    @relation("AssignedTechnician", fields: [assignedToId], references: [id])
+  booking        Booking?           @relation(fields: [bookingId], references: [id])
+  services       JobService[]
+  photos         JobPhoto[]
+  checklist      JobChecklistItem[]
+  approvals      JobApproval[]
+  invoice        Invoice?
+  communications JobCommunication[]
+  events         JobEvent[]
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([shopId, status])
+  @@index([assignedToId, status])
+}
+
+model Invoice {
+  id             String        @id @default(uuid())
+  shopId         String
+  jobId          String        @unique
+  invoiceNumber  String?
+  subtotal       Decimal       @db.Decimal(12, 2)
+  discountAmount Decimal       @default(0) @db.Decimal(12, 2)
+  gstRate        Decimal       @default(0) @db.Decimal(5, 2)
+  gstAmount      Decimal       @default(0) @db.Decimal(12, 2)
+  total          Decimal       @db.Decimal(12, 2)
+  paidAmount     Decimal       @default(0) @db.Decimal(12, 2)
+  status         InvoiceStatus @default(OPEN)
+  notes          String?
+  issuedAt       DateTime      @default(now())
+  shop           Shop          @relation(fields: [shopId], references: [id])
+  job            Job           @relation(fields: [jobId], references: [id])
+  payments       Payment[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([shopId, status])
+}
+
+model Payment {
+  id         String   @id @default(uuid())
+  invoiceId  String
+  recordedBy String
+  amount     Decimal  @db.Decimal(12, 2)
+  method     String
+  reference  String?
+  paidAt     DateTime @default(now())
+  invoice    Invoice  @relation(fields: [invoiceId], references: [id])
+  recorder   User     @relation(fields: [recordedBy], references: [id])
+  createdAt  DateTime @default(now())
+
+  @@index([invoiceId, paidAt])
+}
+
+model JobCommunication {
+  id         String               @id @default(uuid())
+  jobId      String
+  recordedBy String
+  channel    CommunicationChannel
+  direction  String
+  content    String
+  sentAt     DateTime             @default(now())
+  job        Job                  @relation(fields: [jobId], references: [id])
+  recorder   User                 @relation(fields: [recordedBy], references: [id])
+  createdAt  DateTime             @default(now())
+
+  @@index([jobId, sentAt])
+}
+
+model JobChecklistItem {
+  id            String    @id @default(uuid())
+  jobId         String
+  label         String
+  mandatory     Boolean   @default(true)
+  requiresPhoto Boolean   @default(false)
+  isDone        Boolean   @default(false)
+  doneBy        String?
+  doneAt        DateTime?
+  job           Job       @relation(fields: [jobId], references: [id])
+  completedBy   User?     @relation(fields: [doneBy], references: [id])
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([jobId, isDone])
+}
+
+model JobApproval {
+  id         String   @id @default(uuid())
+  jobId      String
+  recordedBy String
+  amount     Decimal  @db.Decimal(12, 2)
+  method     String
+  note       String?
+  approvedAt DateTime @default(now())
+  job        Job      @relation(fields: [jobId], references: [id])
+  recorder   User     @relation(fields: [recordedBy], references: [id])
+  createdAt  DateTime @default(now())
+
+  @@index([jobId, approvedAt])
+}
+
+model JobService {
+  id                  String      @id @default(uuid())
+  jobId               String
+  serviceId           String
+  serviceNameSnapshot String
+  pricingTypeSnapshot PricingType
+  unitPriceSnapshot   Decimal     @db.Decimal(12, 2)
+  quantity            Decimal     @default(1) @db.Decimal(12, 2)
+  lineTotal           Decimal     @db.Decimal(12, 2)
+  job                 Job         @relation(fields: [jobId], references: [id])
+  service             Service     @relation(fields: [serviceId], references: [id])
+}
+
+model JobPhoto {
+  id             String    @id @default(uuid())
+  jobId          String
+  capturedById   String
+  s3Key          String
+  contentType    String
+  photoKind      PhotoKind
+  inspectionZone String?
+  capturedAt     DateTime  @default(now())
+  job            Job       @relation(fields: [jobId], references: [id])
+  capturedBy     User      @relation(fields: [capturedById], references: [id])
+
+  @@index([jobId, photoKind])
+}
+
+model JobEvent {
+  id           String     @id @default(uuid())
+  jobId        String
+  actorUserId  String
+  eventType    String
+  fromStatus   JobStatus?
+  toStatus     JobStatus?
+  metadataJson Json?
+  createdAt    DateTime   @default(now())
+  job          Job        @relation(fields: [jobId], references: [id])
+  actor        User       @relation(fields: [actorUserId], references: [id])
+
+  @@index([jobId, createdAt])
+}
+
+// ─── Bookings ─────────────────────────────────────────────────────────────────
+
+model Booking {
+  id              String         @id @default(uuid())
+  shopId          String
+  customerId      String?
+  vehicleId       String?
+  status          BookingStatus  @default(PENDING)
+  source          BookingSource  @default(WALK_IN)
+  scheduledAt     DateTime
+  customerName    String?
+  customerPhone   String?
+  notes           String?
+  confirmedById   String?
+  rejectionReason String?
+  createdById     String
+  shop            Shop           @relation(fields: [shopId], references: [id])
+  customer        Customer?      @relation(fields: [customerId], references: [id])
+  vehicle         Vehicle?       @relation(fields: [vehicleId], references: [id])
+  createdBy       User           @relation(fields: [createdById], references: [id])
+  services        BookingService[]
+  jobs            Job[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([shopId, status])
+  @@index([shopId, scheduledAt])
+}
+
+model BookingService {
+  id        String  @id @default(uuid())
+  bookingId String
+  serviceId String
+  booking   Booking @relation(fields: [bookingId], references: [id])
+  service   Service @relation(fields: [serviceId], references: [id])
+
+  @@unique([bookingId, serviceId])
+}
+
+// ─── CRM ──────────────────────────────────────────────────────────────────────
+
+model Lead {
+  id                   String          @id @default(uuid())
+  shopId               String
+  name                 String
+  phone                String
+  email                String?
+  source               LeadSource      @default(OTHER)
+  status               LeadStatus      @default(NEW)
+  notes                String?
+  assignedMembershipId String?
+  convertedCustomerId  String?
+  convertedJobId       String?
+  createdById          String
+  lostReason           String?
+  shop                 Shop            @relation(fields: [shopId], references: [id])
+  createdBy            User            @relation("LeadCreatedBy", fields: [createdById], references: [id])
+  assignedMembership   ShopMembership? @relation("LeadMembership", fields: [assignedMembershipId], references: [id])
+  convertedCustomer    Customer?       @relation(fields: [convertedCustomerId], references: [id])
+  followups            LeadFollowup[]
+  quotes               LeadQuote[]
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  @@index([shopId, status])
+}
+
+model LeadFollowup {
+  id          String    @id @default(uuid())
+  leadId      String
+  note        String
+  followUpAt  DateTime
+  doneAt      DateTime?
+  doneById    String?
+  createdById String
+  lead        Lead      @relation(fields: [leadId], references: [id])
+  doneBy      User?     @relation("FollowupDoneBy", fields: [doneById], references: [id])
+  createdBy   User      @relation("FollowupCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+
+  @@index([leadId, followUpAt])
+}
+
+model LeadQuote {
+  id          String      @id @default(uuid())
+  leadId      String
+  status      QuoteStatus @default(DRAFT)
+  amount      Decimal     @db.Decimal(12, 2)
+  validUntil  DateTime?
+  note        String?
+  createdById String
+  acceptedAt  DateTime?
+  rejectedAt  DateTime?
+  lead        Lead        @relation(fields: [leadId], references: [id])
+  createdBy   User        @relation(fields: [createdById], references: [id])
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([leadId, status])
+}
+
+// ─── Notifications ────────────────────────────────────────────────────────────
+
+model Notification {
+  id        String    @id @default(uuid())
+  shopId    String?
+  userId    String
+  kind      String
+  title     String
+  body      String
+  linkType  String?
+  linkId    String?
+  isRead    Boolean   @default(false)
+  readAt    DateTime?
+  shop      Shop?     @relation(fields: [shopId], references: [id])
+  user      User      @relation(fields: [userId], references: [id])
+  createdAt DateTime  @default(now())
+
+  @@index([userId, isRead])
+  @@index([shopId, createdAt])
+}
+
+// ─── Support Tickets ──────────────────────────────────────────────────────────
+
+model Ticket {
+  id           String         @id @default(uuid())
+  shopId       String
+  subject      String
+  category     TicketCategory @default(GENERAL)
+  priority     TicketPriority @default(MEDIUM)
+  status       TicketStatus   @default(OPEN)
+  createdById  String
+  assignedToId String?
+  resolvedAt   DateTime?
+  closedAt     DateTime?
+  shop         Shop           @relation(fields: [shopId], references: [id])
+  createdBy    User           @relation("TicketCreatedBy", fields: [createdById], references: [id])
+  assignedTo   User?          @relation("TicketAssignedTo", fields: [assignedToId], references: [id])
+  messages     TicketMessage[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([shopId, status])
+  @@index([assignedToId, status])
+}
+
+model TicketMessage {
+  id        String   @id @default(uuid())
+  ticketId  String
+  authorId  String
+  body      String
+  ticket    Ticket   @relation(fields: [ticketId], references: [id])
+  author    User     @relation(fields: [authorId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+// ─── Finance ──────────────────────────────────────────────────────────────────
+
+model Expense {
+  id           String   @id @default(uuid())
+  shopId       String
+  category     String
+  description  String
+  amount       Decimal  @db.Decimal(12, 2)
+  paidAt       DateTime
+  reference    String?
+  recordedById String
+  shop         Shop     @relation(fields: [shopId], references: [id])
+  recordedBy   User     @relation(fields: [recordedById], references: [id])
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([shopId, paidAt])
+}
+
+// ─── Inventory ────────────────────────────────────────────────────────────────
+
+model Product {
+  id            String              @id @default(uuid())
+  shopId        String
+  name          String
+  sku           String?
+  category      String?
+  unit          String              @default("pcs")
+  currentStock  Decimal             @default(0) @db.Decimal(12, 3)
+  minStock      Decimal             @default(0) @db.Decimal(12, 3)
+  maxStock      Decimal?            @db.Decimal(12, 3)
+  isActive      Boolean             @default(true)
+  shop          Shop                @relation(fields: [shopId], references: [id])
+  batches       ProductBatch[]
+  movements     StockMovement[]
+  poItems       PurchaseOrderItem[]
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  @@index([shopId, isActive])
+}
+
+model ProductBatch {
+  id                  String             @id @default(uuid())
+  productId           String
+  batchNumber         String?
+  quantity            Decimal            @db.Decimal(12, 3)
+  manufacturedAt      DateTime?
+  expiresAt           DateTime?
+  purchaseOrderItemId String?
+  product             Product            @relation(fields: [productId], references: [id])
+  purchaseOrderItem   PurchaseOrderItem? @relation(fields: [purchaseOrderItemId], references: [id])
+  createdAt           DateTime           @default(now())
+
+  @@index([productId])
+}
+
+model StockMovement {
+  id            String            @id @default(uuid())
+  shopId        String
+  productId     String
+  movementType  StockMovementType
+  quantity      Decimal           @db.Decimal(12, 3)
+  referenceType String?
+  referenceId   String?
+  note          String?
+  performedById String
+  shop          Shop              @relation(fields: [shopId], references: [id])
+  product       Product           @relation(fields: [productId], references: [id])
+  performedBy   User              @relation(fields: [performedById], references: [id])
+  createdAt     DateTime          @default(now())
+
+  @@index([shopId, productId, createdAt])
+}
+
+// ─── Procurement ──────────────────────────────────────────────────────────────
+
+model Vendor {
+  id             String          @id @default(uuid())
+  shopId         String
+  name           String
+  contactName    String?
+  phone          String?
+  email          String?
+  address        String?
+  isActive       Boolean         @default(true)
+  shop           Shop            @relation(fields: [shopId], references: [id])
+  purchaseOrders PurchaseOrder[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([shopId, isActive])
+}
+
+model PurchaseOrder {
+  id                   String              @id @default(uuid())
+  shopId               String
+  vendorId             String
+  poNumber             String?
+  status               POStatus            @default(DRAFT)
+  expectedDeliveryDate DateTime?
+  notes                String?
+  totalAmount          Decimal             @default(0) @db.Decimal(12, 2)
+  createdById          String
+  receivedAt           DateTime?
+  shop                 Shop                @relation(fields: [shopId], references: [id])
+  vendor               Vendor              @relation(fields: [vendorId], references: [id])
+  createdBy            User                @relation(fields: [createdById], references: [id])
+  items                PurchaseOrderItem[]
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  @@index([shopId, status])
+}
+
+model PurchaseOrderItem {
+  id               String         @id @default(uuid())
+  purchaseOrderId  String
+  productId        String
+  quantity         Decimal        @db.Decimal(12, 3)
+  unitPrice        Decimal        @db.Decimal(12, 2)
+  lineTotal        Decimal        @db.Decimal(12, 2)
+  receivedQuantity Decimal        @default(0) @db.Decimal(12, 3)
+  purchaseOrder    PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id])
+  product          Product        @relation(fields: [productId], references: [id])
+  batches          ProductBatch[]
+}
+
+// ─── Subscriptions ────────────────────────────────────────────────────────────
+
+model SubscriptionPlan {
+  id            String                   @id @default(uuid())
+  shopId        String
+  name          String
+  description   String?
+  price         Decimal                  @db.Decimal(12, 2)
+  durationDays  Int
+  isActive      Boolean                  @default(true)
+  shop          Shop                     @relation(fields: [shopId], references: [id])
+  services      SubscriptionPlanService[]
+  subscriptions CustomerSubscription[]
+  createdAt     DateTime                 @default(now())
+  updatedAt     DateTime                 @updatedAt
+
+  @@index([shopId, isActive])
+}
+
+model SubscriptionPlanService {
+  id        String           @id @default(uuid())
+  planId    String
+  serviceId String
+  plan      SubscriptionPlan @relation(fields: [planId], references: [id])
+  service   Service          @relation(fields: [serviceId], references: [id])
+
+  @@unique([planId, serviceId])
+}
+
+model CustomerSubscription {
+  id          String             @id @default(uuid())
+  shopId      String
+  customerId  String
+  vehicleId   String?
+  planId      String
+  status      SubscriptionStatus @default(ACTIVE)
+  startDate   DateTime
+  endDate     DateTime
+  renewalDate DateTime?
+  notes       String?
+  shop        Shop               @relation(fields: [shopId], references: [id])
+  customer    Customer           @relation(fields: [customerId], references: [id])
+  vehicle     Vehicle?           @relation(fields: [vehicleId], references: [id])
+  plan        SubscriptionPlan   @relation(fields: [planId], references: [id])
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@index([shopId, status])
+  @@index([customerId, status])
+}
+
+// ─── Audit Logs ───────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id           String   @id @default(uuid())
+  shopId       String?
+  userId       String
+  action       String
+  resourceType String
+  resourceId   String?
+  metadataJson Json?
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+  shop         Shop?    @relation(fields: [shopId], references: [id])
+  user         User     @relation(fields: [userId], references: [id])
+
+  @@index([shopId, createdAt])
+  @@index([userId, createdAt])
+}
