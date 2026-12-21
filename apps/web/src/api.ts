@@ -1,8 +1,9 @@
-import { getToken, clearSession } from './auth';
+import { getToken, getRefreshToken, setAccessToken, clearSession } from './auth';
+import type { ApiList, AuthLoginResponse, AuthUser } from '@pitlane/shared';
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
 
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
   const token = getToken();
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
@@ -14,6 +15,15 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   });
   const body = await response.json().catch(() => ({}));
   if (response.status === 401) {
+    const refreshToken = getRefreshToken();
+    if (!retried && refreshToken && !path.includes('/auth/')) {
+      const refresh = await fetch(`${API_URL}/api/v1/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken }) });
+      if (refresh.ok) {
+        const refreshed = await refresh.json() as { accessToken: string };
+        setAccessToken(refreshed.accessToken);
+        return request<T>(path, init, true);
+      }
+    }
     clearSession();
     window.location.href = '/login';
     throw new Error('Session expired. Please sign in again.');
@@ -24,11 +34,11 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 
 // ── Auth ───────────────────────────────────────────────────────────────────────
 export const login = (username: string, password: string) =>
-  request<{ accessToken: string; refreshToken: string; user: { id: string; username: string; displayName: string }; membership: { id: string; role: string; shop: { id: string; name: string } } | null }>(
+  request<AuthLoginResponse>(
     '/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) });
 export const logout = (refreshToken: string) =>
   request('/api/v1/auth/logout', { method: 'POST', body: JSON.stringify({ refreshToken }) });
-export const getMe = () => request<{ id: string; username: string; displayName: string; memberships: any[] }>('/api/v1/auth/me');
+export const getMe = () => request<AuthUser & { memberships: NonNullable<AuthUser['memberships']> }>('/api/v1/auth/me');
 export const changePassword = (currentPassword: string, newPassword: string) =>
   request('/api/v1/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
 

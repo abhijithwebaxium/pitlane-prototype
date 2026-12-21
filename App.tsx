@@ -1,19 +1,16 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
 import { Alert, BackHandler, Image, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { confirmJobPhoto, createCustomer, createRemoteJob, createVehicle, findCustomers, getJobs, getMembers, getMe, getServices, getStoredToken, login, logout, presignJobPhoto, transitionRemoteJob, uploadPhotoWithProgress } from './api';
+import { assignRemoteJob, confirmJobPhoto, createCustomer, createJobInvoice, createRemoteJob, createVehicle, findCustomers, getJobInvoice, getJobs, getMembers, getMe, getServices, getStoredToken, login, logout, presignJobPhoto, recordJobPayment, transitionRemoteJob, uploadPhotoWithProgress } from './api';
 import type { RemoteJob } from './api';
 import type { Session, ShopMember, ShopService } from './api';
-import { advance, initialJobs, nextId, normalizePlate, owner, tasks } from './workflow';
+import { advance, normalizePlate, owner, tasks } from './workflow';
 import type { Department, Job, Role } from './workflow';
 
-const roles: Role[] = ['Manager', 'Technician', 'Finance', 'Owner'];
-const staff = { Manager: 'Neha', Technician: 'Meera', Finance: 'Isha', Owner: 'Owner' };
+const roleFor = (role?: string): Role => role === 'TECHNICIAN' ? 'Technician' : role === 'FINANCE' ? 'Finance' : role === 'SHOP_OWNER' ? 'Owner' : 'Manager';
 // Replace or extend this roster when the centre's technician team is configured.
 const technicians = ['Meera', 'Arjun', 'Riya'];
-const storageKey = 'pitlane.jobs.v1';
 const empty = { vehicle: '', plate: '', scope: '', customerName: '', customerPhone: '', make: '', model: '' };
 const workOptions: Record<Department, string[]> = {
   'Detailing Centre': ['Paint correction', 'Ceramic coating', 'Paint protection film', 'Interior detailing', 'Leather conditioning', 'Odour treatment', 'Other'],
@@ -55,10 +52,8 @@ function Login({ onSignedIn }: { onSignedIn: () => void }) {
 }
 
 function Workshop({ session }: { session: Session }) {
-  const [jobs, setJobs] = useState(initialJobs);
-  const [ready, setReady] = useState(false);
-  const [storageError, setStorageError] = useState(false);
-  const [role, setRole] = useState<Role>('Manager');
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const role = roleFor(session.membership?.role);
   const [department, setDepartment] = useState<Department>('Detailing Centre');
   const [tab, setTab] = useState<'Jobs' | 'Register'>('Jobs');
   const [selected, setSelected] = useState<number | null>(null);
@@ -69,7 +64,6 @@ function Workshop({ session }: { session: Session }) {
   const [selectedTechnician, setSelectedTechnician] = useState('');
   const [vehiclePhoto, setVehiclePhoto] = useState<string | null>(null);
   const [photoProgress, setPhotoProgress] = useState(0);
-  const [settings, setSettings] = useState(false);
   const [remoteMembers, setRemoteMembers] = useState<ShopMember[]>([]);
   const [remoteServices, setRemoteServices] = useState<ShopService[]>([]);
   const [remoteConfigError, setRemoteConfigError] = useState(false);
@@ -84,36 +78,21 @@ function Workshop({ session }: { session: Session }) {
 
   useEffect(() => {
     const shopId = session.membership?.shopId;
-    if (!shopId || !ready) return;
+    if (!shopId) return;
     getJobs(shopId, session.accessToken).then(remoteJobs => {
       const mapped = remoteJobs.map((remote: RemoteJob, index) => ({
         id: 2000 + index, remoteId: remote.id, remoteVersion: remote.version, vehicle: `${remote.vehicle.make} ${remote.vehicle.model}`, plate: remote.vehicle.registrationNumber,
-        scope: remote.services.map(service => service.serviceNameSnapshot).join(', '), department: 'Detailing Centre' as Department,
-        stage: remote.status === 'IN_PROGRESS' ? 'In workshop' : remote.status === 'QUALITY_CHECK' ? 'Quality check' : remote.status === 'COMPLETED' ? 'Completed' : remote.status === 'ASSIGNED' ? 'Assign' : 'Estimate' as Job['stage'],
+        scope: remote.services.map(service => service.serviceNameSnapshot).join(', '), department: (remote.department?.name === 'Car Wash' ? 'Car Wash' : 'Detailing Centre') as Department,
+        stage: remote.status === 'IN_PROGRESS' ? 'In workshop' : remote.status === 'QUALITY_CHECK' ? 'Quality check' : remote.status === 'READY_FOR_HANDOVER' ? 'Delivery' : remote.status === 'COMPLETED' ? 'Completed' : remote.status === 'ASSIGNED' ? 'Assign' : 'Estimate' as Job['stage'],
         technician: remote.assignedTo?.user.displayName, done: 0,
       }));
       setJobs(mapped);
     }).catch(() => setRemoteConfigError(true));
-  }, [ready, session.accessToken, session.membership?.shopId]);
+  }, [session.accessToken, session.membership?.shopId]);
 
   const configuredTechnicians = remoteMembers.filter(member => member.role === 'TECHNICIAN').map(member => member.user.displayName);
   const configuredDepartments = Array.from(new Set(remoteServices.map(service => service.department.name)));
   const activeWorkOptions = remoteServices.filter(service => service.department.name === department).map(service => service.name);
-
-  useEffect(() => {
-    AsyncStorage.getItem(storageKey).then(value => {
-      if (value) {
-        const saved: unknown = JSON.parse(value);
-        if (!Array.isArray(saved)) throw new Error('Invalid job register');
-        setJobs(saved);
-      }
-      setReady(true);
-    }).catch(() => setStorageError(true));
-  }, []);
-  useEffect(() => {
-    if (ready) AsyncStorage.setItem(storageKey, JSON.stringify(jobs))
-      .then(() => setStorageError(false)).catch(() => setStorageError(true));
-  }, [jobs, ready]);
 
   const visible = jobs.filter(job => job.department === department && (
     role === 'Technician' ? Boolean(job.technician)
@@ -126,10 +105,6 @@ function Workshop({ session }: { session: Session }) {
   const leaveJob = () => { setSelected(null); setIntake(false); setEstimate(''); setVehiclePhoto(null); setSelectedWorks([]); setSelectedTechnician(''); };
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (settings) {
-        setSettings(false);
-        return true;
-      }
       if (intake || selected !== null) {
         leaveJob();
         return true;
@@ -137,7 +112,7 @@ function Workshop({ session }: { session: Session }) {
       return false;
     });
     return () => subscription.remove();
-  }, [settings, intake, selected]);
+  }, [intake, selected]);
   const openJob = (item: Job) => { setSelected(item.id); setEstimate(String(item.estimate ?? '')); setSelectedTechnician(item.technician ?? ''); };
   const createJob = async () => {
     const vehicle = draft.vehicle.trim(), plate = draft.plate.trim().toUpperCase(), scope = selectedWorks.join(', ');
@@ -152,15 +127,21 @@ function Workshop({ session }: { session: Session }) {
     const shopId = session.membership?.shopId;
     const departmentId = remoteServices.find(service => service.department.name === department)?.department.id;
     const serviceIds = remoteServices.filter(service => service.department.name === department && selectedWorks.includes(service.name)).map(service => service.id);
+    if (!shopId || !departmentId || !serviceIds.length) {
+      Alert.alert('Shop configuration unavailable', 'No active services are configured for this department.');
+      return;
+    }
+    let remoteJob: { id: string; status: string; version: number } | undefined;
     if (shopId && departmentId && serviceIds.length) {
       try {
         const matches = await findCustomers(shopId, session.accessToken, draft.customerPhone.trim());
         const existingCustomer = matches.find(item => item.phone.replace(/\D/g, '') === draft.customerPhone.trim().replace(/\D/g, ''));
         const customer = existingCustomer ?? await createCustomer(shopId, session.accessToken, { name: draft.customerName.trim(), phone: draft.customerPhone.trim() });
         const createdVehicle = await createVehicle(shopId, session.accessToken, { customerId: customer.id, registrationNumber: plate, make: draft.make.trim(), model: draft.model.trim() });
-        const remoteJob = await createRemoteJob(shopId, session.accessToken, { departmentId, customerId: customer.id, vehicleId: createdVehicle.id, serviceIds, description: scope });
+        remoteJob = await createRemoteJob(shopId, session.accessToken, { departmentId, customerId: customer.id, vehicleId: createdVehicle.id, serviceIds, description: scope });
         if (vehiclePhoto) {
-          const upload = async () => { const signed = await presignJobPhoto(shopId, remoteJob.id, session.accessToken, { contentType: 'image/jpeg', photoKind: 'VEHICLE' }); setPhotoProgress(0.1); await uploadPhotoWithProgress(signed.uploadUrl, vehiclePhoto, 'image/jpeg', setPhotoProgress); await confirmJobPhoto(shopId, remoteJob.id, session.accessToken, { key: signed.key, contentType: 'image/jpeg', photoKind: 'VEHICLE' }); setPhotoProgress(1); };
+          const remoteJobId = remoteJob.id;
+          const upload = async () => { const signed = await presignJobPhoto(shopId, remoteJobId, session.accessToken, { contentType: 'image/jpeg', photoKind: 'VEHICLE' }); setPhotoProgress(0.1); await uploadPhotoWithProgress(signed.uploadUrl, vehiclePhoto, 'image/jpeg', setPhotoProgress); await confirmJobPhoto(shopId, remoteJobId, session.accessToken, { key: signed.key, contentType: 'image/jpeg', photoKind: 'VEHICLE' }); setPhotoProgress(1); };
           try { await upload(); } catch { try { await upload(); } catch { Alert.alert('Photo upload failed', 'The job was checked in, but the vehicle photo could not be uploaded. You can retry from the job.'); } }
         }
       } catch (error) {
@@ -168,8 +149,8 @@ function Workshop({ session }: { session: Session }) {
         return;
       }
     }
-    const id = nextId(jobs);
-    setJobs(current => [{ id, vehicle, plate, scope, department, stage: 'Estimate', done: 0, photos: vehiclePhoto ? [vehiclePhoto] : [] }, ...current]);
+    const id = Math.max(2000, ...jobs.map(item => item.id)) + 1;
+    setJobs(current => [{ id, remoteId: remoteJob?.id, remoteVersion: remoteJob?.version, vehicle, plate, scope, department, stage: 'Estimate', done: 0, photos: vehiclePhoto ? [vehiclePhoto] : [] }, ...current]);
     setIntake(false); setDraft(empty); setSelectedWorks([]); setVehiclePhoto(null); setPhotoProgress(0); setSelected(id);
   };
   const takeVehiclePhoto = async () => {
@@ -192,7 +173,38 @@ function Workshop({ session }: { session: Session }) {
       Alert.alert('Check the job details', 'Enter a positive whole-rupee estimate before continuing.');
       return;
     }
-    const targetStatus = updated.stage === 'In workshop' ? 'IN_PROGRESS' : updated.stage === 'Quality check' ? 'QUALITY_CHECK' : updated.stage === 'Completed' ? 'COMPLETED' : undefined;
+    const targetStatus = updated.stage === 'In workshop' ? 'IN_PROGRESS' : updated.stage === 'Quality check' ? 'QUALITY_CHECK' : updated.stage === 'Delivery' ? 'READY_FOR_HANDOVER' : updated.stage === 'Completed' ? 'COMPLETED' : undefined;
+    if (job.remoteId && job.stage === 'Assign' && input?.technician) {
+      const member = remoteMembers.find(item => item.user.displayName === input.technician);
+      if (!member) { Alert.alert('Technician unavailable', 'Refresh the shop staff list and try again.'); return; }
+      try {
+        const remote = await assignRemoteJob(session.membership!.shopId, job.remoteId, session.accessToken, member.id);
+        updated.remoteVersion = remote.version;
+      } catch (error) {
+        Alert.alert('Could not assign job', error instanceof Error ? error.message : 'The server rejected this assignment.');
+        return;
+      }
+    }
+    if (job.remoteId && job.stage === 'Quality check') {
+      try {
+        const remote = await transitionRemoteJob(session.membership!.shopId, job.remoteId, session.accessToken, 'READY_FOR_HANDOVER', job.remoteVersion ?? 1);
+        updated.remoteVersion = remote.version;
+      } catch (error) {
+        Alert.alert('Could not approve QC', error instanceof Error ? error.message : 'The server rejected the QC approval.');
+        return;
+      }
+    }
+    if (job.remoteId && job.stage === 'Invoice') {
+      try { await createJobInvoice(session.membership!.shopId, job.remoteId, session.accessToken); }
+      catch (error) { Alert.alert('Could not create invoice', error instanceof Error ? error.message : 'The server rejected the invoice.'); return; }
+    }
+    if (job.remoteId && job.stage === 'Payment') {
+      try {
+        const invoice = await getJobInvoice(session.membership!.shopId, job.remoteId, session.accessToken);
+        const due = Math.max(0, Number(invoice.total) - Number(invoice.paidAmount));
+        if (due > 0) await recordJobPayment(session.membership!.shopId, job.remoteId, session.accessToken, { amount: due, method: 'UPI' });
+      } catch (error) { Alert.alert('Could not record payment', error instanceof Error ? error.message : 'The server rejected the payment.'); return; }
+    }
     if (job.remoteId && targetStatus && job.remoteVersion) {
       try {
         const remote = await transitionRemoteJob(session.membership!.shopId, job.remoteId, session.accessToken, targetStatus, job.remoteVersion);
@@ -219,17 +231,15 @@ function Workshop({ session }: { session: Session }) {
   return <SafeAreaView style={styles.safe}>
     <StatusBar barStyle="light-content" />
     <View style={styles.header}><View><Text style={styles.brand}>PITLANE</Text><Text style={styles.muted}>Surface Works · Kochi</Text></View>
-      <View style={styles.identity}><Text style={styles.badge}>{staff[role]} · {role}</Text>
+      <View style={styles.identity}><Text style={styles.badge}>{session.user.displayName} · {role}</Text>
         {role !== 'Technician' && role !== 'Finance' && <Button label={department} onPress={() => {
-          setDepartment(current => current === 'Detailing Centre' ? 'Car Wash' : 'Detailing Centre'); leaveJob(); setSettings(false);
+          setDepartment(current => current === 'Detailing Centre' ? 'Car Wash' : 'Detailing Centre'); leaveJob();
         }} />}
       </View>
     </View>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {storageError && <Text style={styles.warning}>Local storage is unavailable. Check storage before relying on saved progress.</Text>}
-      {remoteConfigError && <Text style={styles.warning}>Could not load the shop configuration. Showing the last local configuration.</Text>}
-      {!ready ? <Text style={styles.body}>{storageError ? 'Could not load the register. Reopen the app to retry.' : 'Loading register…'}</Text>
-        : intake ? <>
+      {remoteConfigError && <Text style={styles.warning}>Could not load the shop configuration. Refresh and try again.</Text>}
+      {intake ? <>
           <Pressable accessibilityRole="button" accessibilityLabel="Back to jobs" onPress={leaveJob} style={styles.backButton}>
             <Text style={styles.backButtonText}>‹</Text><Text style={styles.backButtonLabel}>Jobs</Text>
           </Pressable>
@@ -302,15 +312,7 @@ function Workshop({ session }: { session: Session }) {
           </>}
         </>}
     </ScrollView>
-    {settings && <View style={styles.previewPanel}>
-      <Text style={styles.previewLabel}>Preview role</Text>
-      <View style={styles.previewRoles}>{roles.map(item =>
-        <Pressable key={item} accessibilityRole="button" onPress={() => { leaveJob(); setRole(item); setTab('Jobs'); setSettings(false); }} style={[styles.roleButton, role === item && styles.roleButtonActive]}>
-          <Text style={[styles.roleText, role === item && styles.roleTextActive]}>{item}</Text>
-        </Pressable>
-      )}</View>
-    </View>}
-    {role === 'Manager' && tab === 'Jobs' && !settings && !intake && !job &&
+    {role === 'Manager' && tab === 'Jobs' && !intake && !job &&
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Start vehicle check-in"
@@ -320,15 +322,12 @@ function Workshop({ session }: { session: Session }) {
         <Text style={styles.fabText}>+</Text>
       </Pressable>}
     <View style={styles.navIsland}>
-      <Pressable accessibilityRole="button" onPress={() => { leaveJob(); setTab('Jobs'); setSettings(false); }} style={[styles.navButton, tab === 'Jobs' && !settings && styles.navButtonActive]}>
-        <Text style={[styles.navText, tab === 'Jobs' && !settings && styles.navTextActive]}>{role === 'Technician' ? 'My queue' : 'Jobs'}</Text>
+      <Pressable accessibilityRole="button" onPress={() => { leaveJob(); setTab('Jobs'); }} style={[styles.navButton, tab === 'Jobs' && styles.navButtonActive]}>
+        <Text style={[styles.navText, tab === 'Jobs' && styles.navTextActive]}>{role === 'Technician' ? 'My queue' : 'Jobs'}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" onPress={() => { leaveJob(); setTab('Register'); setSettings(false); }} style={[styles.navButton, tab === 'Register' && !settings && styles.navButtonActive]}>
-        <Text style={[styles.navText, tab === 'Register' && !settings && styles.navTextActive]}>Register</Text>
+      <Pressable accessibilityRole="button" onPress={() => { leaveJob(); setTab('Register'); }} style={[styles.navButton, tab === 'Register' && styles.navButtonActive]}>
+        <Text style={[styles.navText, tab === 'Register' && styles.navTextActive]}>Register</Text>
       </Pressable>
-      {__DEV__ && <Pressable accessibilityRole="button" onPress={() => { leaveJob(); setTab('Jobs'); setSettings(value => !value); }} style={[styles.navButton, settings && styles.navButtonActive]}>
-        <Text style={[styles.navText, settings && styles.navTextActive]}>Preview</Text>
-      </Pressable>}
     </View>
   </SafeAreaView>;
 }

@@ -31,3 +31,7 @@ export const allowedTransitions: Record<JobStatus, readonly JobStatus[]> = {
   ON_HOLD: ['CHECKED_IN', 'ASSIGNED', 'IN_PROGRESS', 'CANCELLED'],
   CANCELLED: [],
 };
+export type ShopMembership = { id: string; role: string; shop: { id: string; name: string; slug?: string } };
+export type AuthUser = { id: string; username: string; displayName: string; email?: string; memberships?: ShopMembership[] };
+export type AuthLoginResponse = { accessToken: string; refreshToken: string; user: Omit<AuthUser, 'memberships'>; membership: ShopMembership | null };
+export type ApiList<T> = { data: T[]; total: number };

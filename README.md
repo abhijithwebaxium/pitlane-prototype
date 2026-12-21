@@ -1,9 +1,22 @@
-# Pitlane mobile
+# Pitlane Platform
 
-Expo SDK 58 and TypeScript. This first slice uses a local register and a development-only Preview control to exercise the manager and technician workflows.
+Pitlane is a workshop operations platform with an Expo mobile client, a web operations console, a Fastify API, PostgreSQL/Prisma persistence, and S3-compatible photo storage.
 
-Run `npm ci`, then `npm start`. Open the project in an Expo Go client that supports SDK 54, or use `npm run android` with an Android emulator.
+## Development
 
-Start as Manager in Detailing Centre. Check in a walk-in, record an approved estimate and assign Meera. In Preview, switch to Technician and finish the checklist. Switch to Manager for QC, Finance for invoice and payment, and Manager again for customer handover. Car Wash has a separate queue and checklist.
+Install dependencies with `npm ci`.
 
-Job updates currently persist on the device. The platform foundation is documented in [docs/architecture.md](docs/architecture.md), [docs/database-schema.md](docs/database-schema.md), and [docs/api-contract.md](docs/api-contract.md). The shared Node.js backend and Neon database are the next implementation layer; the mobile service catalog will eventually come from that API rather than hard-coded values.
+- Mobile: `npm start`
+- API: `npm run server:dev`
+- Web: `npm run web:dev`
+- All type checks: `npm run typecheck:all && npm run typecheck:web`
+- Web production build: `npm run web:build`
+- API acceptance suite: `npm --workspace @pitlane/server test`
+
+The API acceptance suite uses the configured database and creates test records. Use a dedicated empty database for shared or CI environments.
+
+## Architecture
+
+The backend is the source of truth for authentication, shop permissions, jobs, transitions, checklists, approvals, invoices, payments, inventory, procurement, notifications, tickets, and subscriptions. Mobile and web clients consume the API; they do not own operational records locally.
+
+See [docs/architecture.md](docs/architecture.md), [docs/database-schema.md](docs/database-schema.md), [docs/api-contract.md](docs/api-contract.md), and [docs/deployment-digitalocean.md](docs/deployment-digitalocean.md).

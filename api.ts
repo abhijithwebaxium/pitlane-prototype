@@ -2,11 +2,20 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://10.0.2.2:4000';
 const tokenKey = 'pitlane.auth.token';
+const refreshKey = 'pitlane.auth.refresh-token';
 
-export type Session = { accessToken: string; user: { id: string; username: string; displayName: string }; membership?: { shopId: string; role: string } };
+export type Session = { accessToken: string; refreshToken?: string; user: { id: string; username: string; displayName: string }; membership?: { shopId: string; role: string } };
 
 async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init.headers ?? {}) } });
+  if (response.status === 401 && token && !path.includes('/auth/')) {
+    const refreshToken = await AsyncStorage.getItem(refreshKey);
+    if (refreshToken) {
+      const refreshed = await request<{ accessToken: string }>('/api/v1/auth/refresh', { method: 'POST', body: JSON.stringify({ refreshToken }) });
+      await AsyncStorage.setItem(tokenKey, refreshed.accessToken);
+      return request<T>(path, init, refreshed.accessToken);
+    }
+  }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body?.error?.message ?? `Request failed (${response.status})`);
   return body as T;
@@ -15,11 +24,16 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
 export async function login(username: string, password: string): Promise<Session> {
   const session = await request<Session>('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) });
   await AsyncStorage.setItem(tokenKey, session.accessToken);
+  if (session.refreshToken) await AsyncStorage.setItem(refreshKey, session.refreshToken);
   return session;
 }
 
 export async function getStoredToken() { return AsyncStorage.getItem(tokenKey); }
-export async function logout() { await AsyncStorage.removeItem(tokenKey); }
+export async function logout() {
+  const refreshToken = await AsyncStorage.getItem(refreshKey);
+  if (refreshToken) { try { await request('/api/v1/auth/logout', { method: 'POST', body: JSON.stringify({ refreshToken }) }); } catch { /* local logout still succeeds */ } }
+  await AsyncStorage.multiRemove([tokenKey, refreshKey]);
+}
 export async function getMe(token: string) { return request<Session['user'] & { memberships: Session['membership'][] }>('/api/v1/auth/me', {}, token); }
 export type ShopMember = { id: string; role: string; user: { id: string; username: string; displayName: string; status: string } };
 export type ShopService = { id: string; name: string; description?: string; department: { id: string; name: string; code: string } };
@@ -28,10 +42,11 @@ export async function getServices(shopId: string, token: string) { return reques
 export async function createCustomer(shopId: string, token: string, input: { name: string; phone: string }) { return request<{ id: string }>(`/api/v1/shops/${shopId}/customers`, { method: 'POST', body: JSON.stringify(input) }, token); }
 export async function findCustomers(shopId: string, token: string, query: string) { return request<{ id: string; name: string; phone: string }[]>(`/api/v1/shops/${shopId}/customers?query=${encodeURIComponent(query)}`, {}, token); }
 export async function createVehicle(shopId: string, token: string, input: { customerId: string; registrationNumber: string; make: string; model: string }) { return request<{ id: string }>(`/api/v1/shops/${shopId}/vehicles`, { method: 'POST', body: JSON.stringify(input) }, token); }
-export async function createRemoteJob(shopId: string, token: string, input: { departmentId: string; customerId: string; vehicleId: string; serviceIds: string[]; description?: string }) { return request<{ id: string; status: string }>(`/api/v1/shops/${shopId}/jobs`, { method: 'POST', body: JSON.stringify(input) }, token); }
-export type RemoteJob = { id: string; version: number; status: string; description?: string; vehicle: { registrationNumber: string; make: string; model: string }; services: { serviceNameSnapshot: string }[]; assignedTo?: { user: { displayName: string } } };
-export async function getJobs(shopId: string, token: string) { return request<RemoteJob[]>(`/api/v1/shops/${shopId}/jobs`, {}, token); }
+export async function createRemoteJob(shopId: string, token: string, input: { departmentId: string; customerId: string; vehicleId: string; serviceIds: string[]; description?: string }) { return request<{ id: string; status: string; version: number }>(`/api/v1/shops/${shopId}/jobs`, { method: 'POST', body: JSON.stringify(input) }, token); }
+export type RemoteJob = { id: string; version: number; status: string; description?: string; department?: { id: string; name: string }; vehicle: { registrationNumber: string; make: string; model: string }; services: { serviceNameSnapshot: string }[]; assignedTo?: { user: { displayName: string } } };
+export async function getJobs(shopId: string, token: string) { const result = await request<{ data: RemoteJob[] } | RemoteJob[]>(`/api/v1/shops/${shopId}/jobs`, {}, token); return Array.isArray(result) ? result : result.data; }
 export async function transitionRemoteJob(shopId: string, jobId: string, token: string, toStatus: string, version: number) { return request<{ id: string; version: number; status: string }>(`/api/v1/shops/${shopId}/jobs/${jobId}/transitions`, { method: 'POST', body: JSON.stringify({ toStatus, version }) }, token); }
+export async function assignRemoteJob(shopId: string, jobId: string, token: string, technicianMembershipId: string) { return request<{ id: string; version: number; status: string }>(`/api/v1/shops/${shopId}/jobs/${jobId}/assign`, { method: 'POST', body: JSON.stringify({ technicianMembershipId }) }, token); }
 export type RemoteChecklistItem = { id: string; label: string; mandatory: boolean; requiresPhoto: boolean; isDone: boolean; doneAt?: string };
 export async function getJobChecklist(shopId: string, jobId: string, token: string) { return request<RemoteChecklistItem[]>(`/api/v1/shops/${shopId}/jobs/${jobId}/checklist`, {}, token); }
 export async function addJobChecklistItem(shopId: string, jobId: string, token: string, input: { label: string; mandatory?: boolean; requiresPhoto?: boolean }) { return request<RemoteChecklistItem>(`/api/v1/shops/${shopId}/jobs/${jobId}/checklist`, { method: 'POST', body: JSON.stringify(input) }, token); }
