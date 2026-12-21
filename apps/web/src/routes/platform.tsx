@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   listShops, createShop, updatePlatformShop as patchShop,
   getPlatformFinance, getPlatformTickets,
-  getPlatformOverview,
+  getPlatformOverview, getPlatformHealth, searchPlatform, getPlatformAuditLogs, exportPlatformData, getPlatformUsers, updatePlatformUser,
 } from '../api';
 import { isLoggedIn, isPlatformAdmin } from '../auth';
 
@@ -81,7 +81,7 @@ function Alert({ type, msg, onDismiss }: { type: 'err' | 'ok'; msg: string; onDi
 // ── Main page ──────────────────────────────────────────────────────────────────
 function PlatformPage() {
   const navigate = useNavigate();
-  const [tab, setTab]       = useState<'shops' | 'finance' | 'tickets'>('shops');
+  const [tab, setTab]       = useState<'shops' | 'finance' | 'tickets' | 'users'>('shops');
   const [shops, setShops]   = useState<any[]>([]);
   const [finance, setFinance] = useState<any>(null);
   const [tickets, setTickets] = useState<any[]>([]);
@@ -89,6 +89,11 @@ function PlatformPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError]   = useState('');
   const [notice, setNotice] = useState('');
+  const [platformSearch, setPlatformSearch] = useState('');
+  const [searchResults, setSearchResults] = useState<{ shops: any[]; users: any[]; tickets: any[] } | null>(null);
+  const [health, setHealth] = useState<any>(null);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [platformUsers, setPlatformUsers] = useState<any[]>([]);
 
   // Create-shop form state
   const [showCreate, setShowCreate] = useState(false);
@@ -125,8 +130,8 @@ function PlatformPage() {
   const loadAll = async () => {
     setLoading(true); setError('');
     try {
-      const [s, f, t, o] = await Promise.all([listShops(), getPlatformFinance(), getPlatformTickets(), getPlatformOverview()]);
-      setShops(s); setFinance(f); setTickets(t); setOverview(o);
+      const [s, f, t, o, u] = await Promise.all([listShops(), getPlatformFinance(), getPlatformTickets(), getPlatformOverview(), getPlatformUsers()]);
+      setShops(s); setFinance(f); setTickets(t); setOverview(o); setPlatformUsers(u);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load data');
     } finally { setLoading(false); }
@@ -160,6 +165,10 @@ function PlatformPage() {
       setError(err instanceof Error ? err.message : 'Action failed');
     }
   };
+  const runPlatformSearch = async () => { if (platformSearch.trim().length < 2) return; try { setSearchResults(await searchPlatform(platformSearch.trim())); } catch (err) { setError(err instanceof Error ? err.message : 'Search failed'); } };
+  const showHealth = async () => { try { setHealth(await getPlatformHealth()); } catch (err) { setError(err instanceof Error ? err.message : 'Could not load health'); } };
+  const showAudit = async () => { try { setAuditLogs(await getPlatformAuditLogs()); } catch (err) { setError(err instanceof Error ? err.message : 'Could not load audit log'); } };
+  const downloadExport = async () => { try { const data = await exportPlatformData(); const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'pitlane-platform-export.json'; a.click(); URL.revokeObjectURL(url); setNotice('Platform export downloaded.'); } catch (err) { setError(err instanceof Error ? err.message : 'Export failed'); } };
 
   if (loading) return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingTop: 80 }}>
@@ -201,13 +210,26 @@ function PlatformPage() {
         <button className={`tab${tab === 'tickets' ? ' active' : ''}`} onClick={() => setTab('tickets')}>
           Support{tickets.length > 0 ? ` (${tickets.length})` : ''}
         </button>
+        <button className={`tab${tab === 'users' ? ' active' : ''}`} onClick={() => setTab('users')}>Users ({platformUsers.length})</button>
       </div>
+      <div className="panel" style={{ marginBottom: 20, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span className="panelTitle" style={{ width: '100%' }}>Platform tools</span>
+        <input value={platformSearch} onChange={e => setPlatformSearch(e.target.value)} onKeyDown={e => e.key === 'Enter' && runPlatformSearch()} placeholder="Search shops, users, tickets" style={{ flex: 1, minWidth: 220 }} />
+        <button className="btn-ghost btn-sm" onClick={runPlatformSearch}>Search</button>
+        <button className="btn-ghost btn-sm" onClick={showHealth}>Health</button>
+        <button className="btn-ghost btn-sm" onClick={showAudit}>Audit log</button>
+        <button className="btn-ghost btn-sm" onClick={downloadExport}>Export JSON</button>
+      </div>
+      {health && <div className="panel" style={{ marginBottom: 20 }}><strong>Platform health: {health.status}</strong><span className="muted"> · {health.activeUsers} active users · {health.openTickets} open tickets · checked {new Date(health.checkedAt).toLocaleString()}</span></div>}
+      {auditLogs.length > 0 && <div className="panel" style={{ marginBottom: 20 }}><div className="panelHead"><span className="panelTitle">Recent admin actions</span></div>{auditLogs.slice(0, 8).map(log => <div key={log.id} className="muted">{new Date(log.createdAt).toLocaleString()} · {log.action} · {log.user.displayName}</div>)}</div>}
+      {searchResults && <div className="panel" style={{ marginBottom: 20 }}><div className="panelHead"><span className="panelTitle">Search results</span><button className="btn-ghost btn-sm" onClick={() => setSearchResults(null)}>Close</button></div><p className="muted">{searchResults.shops.length} shops · {searchResults.users.length} users · {searchResults.tickets.length} tickets</p>{searchResults.shops.map(shop => <div key={shop.id}>{shop.name} <span className="muted">({shop.slug})</span></div>)}{searchResults.users.map(user => <div key={user.id}>{user.displayName} <span className="muted">({user.username})</span></div>)}</div>}
 
       {/* ── Alert banners ── */}
       {error  && <Alert type="err" msg={error}  onDismiss={() => setError('')}  />}
       {notice && <Alert type="ok"  msg={notice} onDismiss={() => setNotice('')} />}
 
       {/* ══ Shops tab ══════════════════════════════════════════════════════════ */}
+      {tab === 'users' && <div className="panel"><div className="panelHead"><span className="panelTitle">Platform users</span><span className="muted">Suspending a user revokes active sessions.</span></div>{platformUsers.map(user => <div key={user.id} className="jobRow"><div><strong>{user.displayName}</strong><span>{user.username} · {user.email ?? 'No email'}</span></div><button className={user.status === 'ACTIVE' ? 'btn-danger btn-sm' : 'btn-primary btn-sm'} onClick={async () => { try { await updatePlatformUser(user.id, { status: user.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE' }); await loadAll(); setNotice(`${user.username} updated.`); } catch (err) { setError(err instanceof Error ? err.message : 'Could not update user'); } }}>{user.status === 'ACTIVE' ? 'Suspend' : 'Activate'}</button></div>)}</div>}
       {tab === 'shops' && (
         <>
           {/* Create shop panel */}

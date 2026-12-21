@@ -17,6 +17,39 @@ const shopSchema = z.object({
 });
 
 export function registerPlatformRoutes(app: FastifyInstance) {
+  app.get('/api/v1/platform/health', async (request) => {
+    await requirePlatformAdmin(request);
+    const [shops, activeUsers, openTickets, unreadNotifications, lastAudit] = await Promise.all([
+      db.shop.count(), db.user.count({ where: { status: 'ACTIVE' } }), db.ticket.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } }),
+      db.notification.count({ where: { isRead: false } }), db.auditLog.findFirst({ orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+    ]);
+    return { status: 'ok', checkedAt: new Date().toISOString(), shops, activeUsers, openTickets, unreadNotifications, lastAuditAt: lastAudit?.createdAt ?? null };
+  });
+  app.get('/api/v1/platform/search', async (request) => {
+    await requirePlatformAdmin(request);
+    const q = z.string().trim().min(2).parse((request.query as { q?: string }).q);
+    const [shops, users, tickets] = await Promise.all([
+      db.shop.findMany({ where: { OR: [{ name: { contains: q, mode: 'insensitive' } }, { slug: { contains: q, mode: 'insensitive' } }] }, take: 20 }),
+      db.user.findMany({ where: { OR: [{ username: { contains: q, mode: 'insensitive' } }, { displayName: { contains: q, mode: 'insensitive' } }] }, select: { id: true, username: true, displayName: true, status: true }, take: 20 }),
+      db.ticket.findMany({ where: { subject: { contains: q, mode: 'insensitive' } }, select: { id: true, subject: true, status: true, priority: true, shop: { select: { id: true, name: true } } }, take: 20 }),
+    ]);
+    return { shops, users, tickets };
+  });
+  app.get('/api/v1/platform/audit-logs', async (request) => {
+    await requirePlatformAdmin(request);
+    const limit = Math.min(100, Math.max(1, Number((request.query as { limit?: string }).limit ?? 50)));
+    return db.auditLog.findMany({ take: limit, include: { user: { select: { username: true, displayName: true } }, shop: { select: { name: true } } }, orderBy: { createdAt: 'desc' } });
+  });
+  app.get('/api/v1/platform/export', async (request, reply) => {
+    await requirePlatformAdmin(request);
+    const [shops, users, tickets] = await Promise.all([
+      db.shop.findMany({ include: { _count: { select: { memberships: true, customers: true, jobs: true, invoices: true } } } }),
+      db.user.findMany({ select: { id: true, username: true, displayName: true, email: true, status: true, createdAt: true } }),
+      db.ticket.findMany({ select: { id: true, shopId: true, subject: true, status: true, priority: true, createdAt: true } }),
+    ]);
+    reply.header('Content-Disposition', 'attachment; filename="pitlane-platform-export.json"');
+    return { exportedAt: new Date().toISOString(), shops, users, tickets };
+  });
   app.get('/api/v1/platform/overview', async (request) => {
     await requirePlatformAdmin(request);
     const [shops, employees, customers, jobs, bookings, invoices, purchaseOrders, products, subscriptions, notifications] = await Promise.all([
@@ -78,7 +111,10 @@ export function registerPlatformRoutes(app: FastifyInstance) {
         category: z.string().optional(),
       })
       .parse(request.body);
-    return db.shop.update({ where: { id: shopId }, data: input });
+    const shop = await db.shop.update({ where: { id: shopId }, data: input });
+    const actor = await auth(request);
+    await db.auditLog.create({ data: { userId: actor.userId, shopId, action: 'PLATFORM_SHOP_UPDATED', resourceType: 'SHOP', resourceId: shopId, metadataJson: input } });
+    return shop;
   });
 
   // Get single shop detail
@@ -113,7 +149,11 @@ export function registerPlatformRoutes(app: FastifyInstance) {
     const input = z
       .object({ status: z.enum(['ACTIVE', 'SUSPENDED']) })
       .parse(request.body);
-    return db.user.update({ where: { id: userId }, data: input });
+    const updated = await db.user.update({ where: { id: userId }, data: input });
+    if (input.status === 'SUSPENDED') await db.refreshToken.updateMany({ where: { userId }, data: { revokedAt: new Date() } });
+    const actor = await auth(request);
+    await db.auditLog.create({ data: { userId: actor.userId, action: 'PLATFORM_USER_UPDATED', resourceType: 'USER', resourceId: userId, metadataJson: input } });
+    return updated;
   });
 
   // Platform finance summary

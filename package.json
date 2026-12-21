@@ -10,6 +10,7 @@
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
+    "dev": "node scripts/dev.mjs",
     "android": "expo start --android",
     "typecheck": "tsc --noEmit",
     "typecheck:server": "npm --workspace @pitlane/server run typecheck",

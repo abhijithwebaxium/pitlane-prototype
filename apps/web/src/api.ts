@@ -51,9 +51,16 @@ export const createShop = (input: { name: string; slug: string; ownerUsername: s
 export const updatePlatformShop = (shopId: string, input: { name?: string; status?: string; reviewNote?: string }) =>
   request<Shop>(`/api/v1/platform/shops/${shopId}`, { method: 'PATCH', body: JSON.stringify(input) });
 export const getPlatformUsers = () => request<any[]>('/api/v1/platform/users');
+export const updatePlatformUser = (userId: string, input: { status: 'ACTIVE' | 'SUSPENDED' }) => request(`/api/v1/platform/users/${userId}`, { method: 'PATCH', body: JSON.stringify(input) });
 export const getPlatformFinance = () => request<any>('/api/v1/platform/finance-summary');
 export const getPlatformTickets = () => request<any[]>('/api/v1/platform/tickets');
 export const getPlatformOverview = () => request<any>('/api/v1/platform/overview');
+export type PlatformHealth = { status: string; checkedAt: string; shops: number; activeUsers: number; openTickets: number; unreadNotifications: number; lastAuditAt: string | null };
+export const getPlatformHealth = () => request<PlatformHealth>('/api/v1/platform/health');
+export const searchPlatform = (q: string) => request<{ shops: Shop[]; users: { id: string; username: string; displayName: string; status: string }[]; tickets: { id: string; subject: string; status: string; priority: string; shop: { id: string; name: string } }[] }>(`/api/v1/platform/search?q=${encodeURIComponent(q)}`);
+export type PlatformAuditLog = { id: string; action: string; resourceType: string; resourceId?: string; createdAt: string; user: { username: string; displayName: string }; shop?: { name: string } | null };
+export const getPlatformAuditLogs = (limit = 50) => request<PlatformAuditLog[]>(`/api/v1/platform/audit-logs?limit=${limit}`);
+export const exportPlatformData = () => request<{ exportedAt: string; shops: Shop[]; users: unknown[]; tickets: unknown[] }>('/api/v1/platform/export');
 
 // ── Shop ───────────────────────────────────────────────────────────────────────
 export const getShopProfile = (shopId: string) => request<any>(`/api/v1/shops/${shopId}`);
