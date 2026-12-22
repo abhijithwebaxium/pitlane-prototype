@@ -5,10 +5,11 @@ import '../platform.css';
 import { useToastFeedback } from '../toasts';
 import { ActionMenu, ActionMenuItem } from '../ActionMenu';
 import { AnimatedSurface, Button, CreateModal } from '../animated-ui';
+import { WorkspaceSelect } from '../WorkspaceSelect';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import {
-  listShops, createShop, updatePlatformShop as patchShop,
+  listShops, getShop, createShop, updatePlatformShop as patchShop,
   getPlatformFinance, getPlatformTickets,
   getPlatformOverview, getPlatformHealth, searchPlatform, getPlatformAuditLogs, exportPlatformData, getPlatformUsers, updatePlatformUser,
   type Shop,
@@ -36,6 +37,11 @@ function priorityVariant(p: string) {
   if (p === 'HIGH')   return 'badge-red';
   if (p === 'MEDIUM') return 'badge-orange';
   return 'badge-blue';
+}
+
+function ShopHealthSummary({ shop }: { shop: any }) {
+  if (!shop) return null;
+  return <AnimatedSurface className="panel" style={{ marginBottom: 16 }}><div className="panelHead"><span className="panelTitle">Shop health · {shop.name}</span><span className="muted">{shop.status}</span></div><div className="statsGrid"><div className="statCard"><span className="statLabel">Customers</span><span className="statValue">{shop._count?.customers ?? 0}</span></div><div className="statCard"><span className="statLabel">Jobs</span><span className="statValue">{shop._count?.jobs ?? 0}</span></div><div className="statCard"><span className="statLabel">Invoices</span><span className="statValue">{shop._count?.invoices ?? 0}</span></div><div className="statCard"><span className="statLabel">Staff</span><span className="statValue">{shop.memberships?.length ?? shop._count?.memberships ?? 0}</span></div></div></AnimatedSurface>;
 }
 
 // ── Dismissible alert banner ───────────────────────────────────────────────────
@@ -67,6 +73,8 @@ function PlatformPage() {
   const [ownerPassword, setOwnerPassword]       = useState('');
   const [ownerDisplayName, setOwnerDisplayName] = useState('');
   const [category, setCategory]         = useState('');
+  const [profileShop, setProfileShop] = useState<any>(null);
+  const [profileForm, setProfileForm] = useState<any>({});
   useToastFeedback(error, setError, notice, setNotice, showCreate);
 
   useEffect(() => {
@@ -113,6 +121,15 @@ function PlatformPage() {
       setError(err instanceof Error ? err.message : 'Action failed');
     }
   };
+  const openProfile = async (shop: Shop) => {
+    try { const detail = await getShop(shop.id); const owner = detail.memberships?.find((m: any) => m.role === 'SHOP_OWNER')?.user ?? detail.memberships?.[0]?.user; setProfileShop(detail); setProfileForm({ name: detail.name, slug: detail.slug, category: detail.category ?? '', phone: detail.phone ?? '', email: detail.email ?? '', address: detail.address ?? '', ownerUsername: owner?.username ?? '', ownerDisplayName: owner?.displayName ?? '', ownerEmail: owner?.email ?? '', ownerPassword: '' }); } catch (err) { setError(err instanceof Error ? err.message : 'Could not load shop profile'); }
+  };
+  const saveProfile = async () => { try {
+    const { ownerPassword, ...rest } = profileForm;
+    const payload = Object.fromEntries(Object.entries(rest).filter(([key, value]) => ['name', 'slug', 'ownerUsername', 'ownerDisplayName'].includes(key) || String(value).trim() !== ''));
+    await patchShop(profileShop.id, { ...payload, ...(ownerPassword?.trim() ? { ownerPassword: ownerPassword.trim() } : {}) });
+    setProfileShop(null); setNotice('Shop profile updated.'); await loadAll(false);
+  } catch (err) { setError(err instanceof Error ? err.message : 'Could not update shop profile'); } };
   const runPlatformSearch = async () => { if (platformSearch.trim().length < 2) return; try { setSearchResults(await searchPlatform(platformSearch.trim())); } catch (err) { setError(err instanceof Error ? err.message : 'Search failed'); } };
   const showHealth = async () => { try { setHealth(await getPlatformHealth()); } catch (err) { setError(err instanceof Error ? err.message : 'Could not load health'); } };
   const showAudit = async () => { try { setAuditLogs(await getPlatformAuditLogs()); } catch (err) { setError(err instanceof Error ? err.message : 'Could not load audit log'); } };
@@ -127,6 +144,7 @@ function PlatformPage() {
 
   return (
     <div className="platformPage">
+      <ShopHealthSummary shop={profileShop} />
       {/* ── Page header ── */}
       <AnimatedSurface className="pageHead">
         <div className="pageHeadLeft">
@@ -160,6 +178,7 @@ function PlatformPage() {
       {health && <AnimatedSurface className="panel" style={{ marginBottom: 20 }}><strong>Platform health: {health.status}</strong><span className="muted"> · {health.activeUsers} active users · {health.openTickets} open tickets · checked {new Date(health.checkedAt).toLocaleString()}</span></AnimatedSurface>}
       {auditLogs.length > 0 && <AnimatedSurface className="panel" style={{ marginBottom: 20 }}><div className="panelHead"><span className="panelTitle">Recent admin actions</span></div>{auditLogs.slice(0, 8).map(log => <div key={log.id} className="muted">{new Date(log.createdAt).toLocaleString()} · {log.action} · {log.user.displayName}</div>)}</AnimatedSurface>}
       {searchResults && <AnimatedSurface className="panel" style={{ marginBottom: 20 }}><div className="panelHead"><span className="panelTitle">Search results</span><Button className="btn-ghost btn-sm" onClick={() => setSearchResults(null)}>Close</Button></div><p className="muted">{searchResults.shops.length} shops · {searchResults.users.length} users · {searchResults.tickets.length} tickets</p>{searchResults.shops.map(shop => <div key={shop.id}>{shop.name} <span className="muted">({shop.slug})</span></div>)}{searchResults.users.map(user => <div key={user.id}>{user.displayName} <span className="muted">({user.username})</span></div>)}</AnimatedSurface>}
+      {profileShop && <CreateModal open title="Shop profile" error={error} onClose={() => setProfileShop(null)}><div className="formSection cols-3">{[['name','Shop name'],['slug','URL slug'],['category','Category'],['phone','Phone'],['email','Shop email'],['address','Address'],['ownerUsername','Owner username'],['ownerDisplayName','Owner display name'],['ownerEmail','Owner email'],['ownerPassword','New owner password']].map(([key,label]) => <div className="field" key={key}><label>{label}</label><input type={key === 'ownerPassword' ? 'password' : 'text'} value={profileForm[key] ?? ''} onChange={e => setProfileForm({ ...profileForm, [key]: e.target.value })} /></div>)}</div><div className="formActions"><Button className="btn-primary" onClick={saveProfile}>Save changes</Button><Button className="btn-ghost" onClick={() => setProfileShop(null)}>Cancel</Button></div></CreateModal>}
 
       <div className="platformBento" data-activity={Boolean(overview)}>
         <MetricStrip className="platformSummary platformBentoCard" label="Shop summary">
@@ -230,8 +249,15 @@ function PlatformPage() {
                   </div>
                   <div className="field">
                     <label htmlFor="platform-create-field-3">Category</label>
-                    <input id="platform-create-field-3" value={category} onChange={e => setCategory(e.target.value)}
-                      placeholder="e.g. Detailing, Mechanical" />
+                    <WorkspaceSelect id="platform-create-field-3" value={category} onValueChange={setCategory}>
+                      <option value="">Select category</option>
+                      <option value="Detailing">Detailing</option>
+                      <option value="Mechanical">Mechanical</option>
+                      <option value="Body Shop">Body Shop</option>
+                      <option value="Electrical">Electrical</option>
+                      <option value="Tyres & Alignment">Tyres &amp; Alignment</option>
+                      <option value="Other">Other</option>
+                    </WorkspaceSelect>
                   </div>
                 </div>
 
@@ -301,6 +327,7 @@ function PlatformPage() {
                       <td style={{ fontVariantNumeric: 'tabular-nums' }}>{s._count?.customers  ?? '—'}</td>
                       <td style={{ fontVariantNumeric: 'tabular-nums' }}>{s._count?.jobs       ?? '—'}</td>
                       <td className="actionCell"><ActionMenu label={`Actions for ${s.name}`} className="btn-icon" trigger={<AppIcon name="ellipsis" />}>
+                  <ActionMenuItem onSelect={() => void openProfile(s)}><AppIcon name="user" size={13} /> Edit shop profile</ActionMenuItem>
                   {s.status === 'ACTIVE'
                     ? <ActionMenuItem danger onSelect={() => toggleStatus(s)}><AppIcon name="circle-x" size={13} /> Suspend shop</ActionMenuItem>
                     : <ActionMenuItem onSelect={() => toggleStatus(s)}><AppIcon name="check" size={13} /> Activate shop</ActionMenuItem>}

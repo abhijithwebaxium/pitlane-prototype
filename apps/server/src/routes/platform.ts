@@ -106,12 +106,26 @@ export function registerPlatformRoutes(app: FastifyInstance) {
     const input = z
       .object({
         name: z.string().trim().min(2).optional(),
+        slug: z.string().trim().regex(/^[a-z0-9-]+$/).optional(),
         status: z.enum(['ACTIVE', 'SUSPENDED', 'DRAFT', 'UNDER_REVIEW', 'REJECTED']).optional(),
         reviewNote: z.string().optional(),
         category: z.string().optional(),
+        phone: z.string().optional(), email: z.string().email().optional(), address: z.string().optional(),
+        ownerUsername: z.string().min(3).optional(), ownerDisplayName: z.string().min(2).optional(), ownerEmail: z.string().email().optional(), ownerPassword: z.string().min(8).optional(),
       })
       .parse(request.body);
-    const shop = await db.shop.update({ where: { id: shopId }, data: input });
+    const { ownerUsername, ownerDisplayName, ownerEmail, ownerPassword, ...shopInput } = input;
+    const membership = await db.shopMembership.findFirst({ where: { shopId, role: 'SHOP_OWNER' } });
+    const shop = await db.$transaction(async tx => {
+      const updated = await tx.shop.update({ where: { id: shopId }, data: shopInput });
+      if (membership && (ownerUsername || ownerDisplayName || ownerEmail || ownerPassword)) {
+        await tx.user.update({ where: { id: membership.userId }, data: {
+          ...(ownerUsername ? { username: ownerUsername } : {}), ...(ownerDisplayName ? { displayName: ownerDisplayName } : {}),
+          ...(ownerEmail ? { email: ownerEmail } : {}), ...(ownerPassword ? { passwordHash: await argon2.hash(ownerPassword) } : {}),
+        } });
+      }
+      return updated;
+    });
     const actor = await auth(request);
     await db.auditLog.create({ data: { userId: actor.userId, shopId, action: 'PLATFORM_SHOP_UPDATED', resourceType: 'SHOP', resourceId: shopId, metadataJson: input } });
     return shop;

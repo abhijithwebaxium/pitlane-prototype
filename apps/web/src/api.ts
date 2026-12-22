@@ -2,17 +2,19 @@ import { getToken, getRefreshToken, setAccessToken, clearSession } from './auth'
 import type { ApiList, AuthLoginResponse, AuthUser } from '@pitlane/shared';
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
+export class ApiError extends Error { constructor(message: string, public readonly status: number, public readonly code?: string) { super(message); this.name = 'ApiError'; } }
 
 export async function request<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
   const token = getToken();
-  const response = await fetch(`${API_URL}${path}`, {
+  let response: Response;
+  try { response = await fetch(`${API_URL}${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init.headers ?? {}),
     },
-  });
+  }); } catch { throw new ApiError('You appear to be offline. Your draft was kept locally; reconnect and try again.', 0, 'OFFLINE'); }
   const body = await response.json().catch(() => ({}));
   if (response.status === 401) {
     const refreshToken = getRefreshToken();
@@ -28,7 +30,7 @@ export async function request<T>(path: string, init: RequestInit = {}, retried =
     window.location.href = '/login';
     throw new Error('Session expired. Please sign in again.');
   }
-  if (!response.ok) throw new Error(body?.error?.message ?? body?.message ?? `Request failed (${response.status})`);
+  if (!response.ok) throw new ApiError(body?.error?.message ?? body?.message ?? `Request failed (${response.status})`, response.status, body?.error?.code);
   return body as T;
 }
 
@@ -45,10 +47,10 @@ export const changePassword = (currentPassword: string, newPassword: string) =>
 // ── Platform ───────────────────────────────────────────────────────────────────
 export type Shop = { id: string; name: string; slug: string; status: string; category?: string | null; _count?: { memberships: number; customers: number; jobs: number } };
 export const listShops = () => request<Shop[]>('/api/v1/platform/shops');
-export const getShop = (shopId: string) => request<Shop & { memberships: any[] }>(`/api/v1/platform/shops/${shopId}`);
+export const getShop = (shopId: string) => request<Shop & { phone?: string | null; email?: string | null; address?: string | null; memberships: any[] }>(`/api/v1/platform/shops/${shopId}`);
 export const createShop = (input: { name: string; slug: string; ownerUsername: string; ownerPassword: string; ownerDisplayName: string; category?: string }) =>
   request<{ shop: Shop }>('/api/v1/platform/shops', { method: 'POST', body: JSON.stringify(input) });
-export const updatePlatformShop = (shopId: string, input: { name?: string; status?: string; reviewNote?: string }) =>
+export const updatePlatformShop = (shopId: string, input: { name?: string; slug?: string; status?: string; reviewNote?: string; category?: string; phone?: string; email?: string; address?: string; ownerUsername?: string; ownerDisplayName?: string; ownerEmail?: string; ownerPassword?: string }) =>
   request<Shop>(`/api/v1/platform/shops/${shopId}`, { method: 'PATCH', body: JSON.stringify(input) });
 export const getPlatformUsers = () => request<any[]>('/api/v1/platform/users');
 export const updatePlatformUser = (userId: string, input: { status: 'ACTIVE' | 'SUSPENDED' }) => request(`/api/v1/platform/users/${userId}`, { method: 'PATCH', body: JSON.stringify(input) });
@@ -79,10 +81,16 @@ export const getMembers = (shopId: string) =>
   request<{ id: string; role: string; status: string; user: { id: string; displayName: string; username: string } }[]>(`/api/v1/shops/${shopId}/members`);
 export const createMember = (shopId: string, input: { username: string; password: string; displayName: string; role: string }) =>
   request(`/api/v1/shops/${shopId}/members`, { method: 'POST', body: JSON.stringify(input) });
-export const updateMember = (shopId: string, membershipId: string, input: { role?: string; status?: string }) =>
+export const updateMember = (shopId: string, membershipId: string, input: { role?: string; status?: string; displayName?: string; email?: string; phone?: string; password?: string }) =>
   request(`/api/v1/shops/${shopId}/members/${membershipId}`, { method: 'PATCH', body: JSON.stringify(input) });
 export const removeMember = (shopId: string, membershipId: string) =>
   request(`/api/v1/shops/${shopId}/members/${membershipId}`, { method: 'DELETE' });
+export const getShifts = (shopId: string, from?: string, to?: string) => request<any[]>(`/api/v1/shops/${shopId}/shifts${from ? `?from=${from}${to ? `&to=${to}` : ''}` : ''}`);
+export const createShift = (shopId: string, input: { membershipId: string; shiftDate: string; startTime: string; endTime: string; notes?: string }) => request<any>(`/api/v1/shops/${shopId}/shifts`, { method: 'POST', body: JSON.stringify(input) });
+export const deleteShift = (shopId: string, shiftId: string) => request(`/api/v1/shops/${shopId}/shifts/${shiftId}`, { method: 'DELETE' });
+export const updateShift = (shopId: string, shiftId: string, input: Record<string, unknown>) => request<any>(`/api/v1/shops/${shopId}/shifts/${shiftId}`, { method: 'PATCH', body: JSON.stringify(input) });
+export const clockInShift = (shopId: string, shiftId: string) => request<any>(`/api/v1/shops/${shopId}/shifts/${shiftId}/clock-in`, { method: 'POST' });
+export const clockOutShift = (shopId: string, shiftId: string) => request<any>(`/api/v1/shops/${shopId}/shifts/${shiftId}/clock-out`, { method: 'POST' });
 
 // ── Customers / Vehicles ───────────────────────────────────────────────────────
 export type Customer = { id: string; name: string; phone: string; email?: string; normalizedPhone?: string };
@@ -90,7 +98,8 @@ export type Vehicle = { id: string; registrationNumber: string; make: string; mo
 export const getCustomers = (shopId: string, query = '', page = 1) =>
   request<{ data: Customer[]; total: number }>(`/api/v1/shops/${shopId}/customers?query=${encodeURIComponent(query)}&page=${page}`);
 export const getCustomer = (shopId: string, customerId: string) =>
-  request<Customer & { vehicles: Vehicle[] }>(`/api/v1/shops/${shopId}/customers/${customerId}`);
+  request<Customer & { vehicles: Vehicle[]; jobs: any[] }>(`/api/v1/shops/${shopId}/customers/${customerId}`);
+export const getCustomerBalance = (shopId: string, customerId: string) => request<{ customerId: string; outstanding: number; invoices: any[] }>(`/api/v1/shops/${shopId}/customers/${customerId}/balance`);
 export const createCustomer = (shopId: string, input: { name: string; phone: string; email?: string; address?: string }) =>
   request<Customer>(`/api/v1/shops/${shopId}/customers`, { method: 'POST', body: JSON.stringify(input) });
 export const updateCustomer = (shopId: string, customerId: string, input: Record<string, unknown>) =>
@@ -115,7 +124,7 @@ export const getJobs = (shopId: string, params: Record<string, string> = {}) => 
   return request<{ data: Job[]; total: number }>(`/api/v1/shops/${shopId}/jobs${qs ? `?${qs}` : ''}`);
 };
 export const getJob = (shopId: string, jobId: string) => request<Job & { invoice?: any; checklist: any[]; photos: any[] }>(`/api/v1/shops/${shopId}/jobs/${jobId}`);
-export const createJob = (shopId: string, input: { departmentId: string; customerId: string; vehicleId: string; serviceIds: string[]; assignedToId?: string; description?: string }) =>
+export const createJob = (shopId: string, input: { departmentId: string; customerId: string; vehicleId: string; serviceIds: string[]; assignedToId?: string; description?: string; draft?: boolean }) =>
   request<Job>(`/api/v1/shops/${shopId}/jobs`, { method: 'POST', body: JSON.stringify(input) });
 export const assignJob = (shopId: string, jobId: string, technicianMembershipId: string) =>
   request<Job>(`/api/v1/shops/${shopId}/jobs/${jobId}/assign`, { method: 'POST', body: JSON.stringify({ technicianMembershipId }) });
@@ -160,6 +169,8 @@ export const updateLead = (shopId: string, leadId: string, input: Record<string,
   request<any>(`/api/v1/shops/${shopId}/leads/${leadId}`, { method: 'PATCH', body: JSON.stringify(input) });
 export const createFollowup = (shopId: string, leadId: string, input: { note: string; followUpAt: string }) =>
   request<any>(`/api/v1/shops/${shopId}/leads/${leadId}/followups`, { method: 'POST', body: JSON.stringify(input) });
+export const completeFollowup = (shopId: string, leadId: string, followupId: string) =>
+  request<any>(`/api/v1/shops/${shopId}/leads/${leadId}/followups/${followupId}/done`, { method: 'PATCH', body: JSON.stringify({}) });
 export const createQuote = (shopId: string, leadId: string, input: { amount: number; note?: string; validUntil?: string }) =>
   request<any>(`/api/v1/shops/${shopId}/leads/${leadId}/quotes`, { method: 'POST', body: JSON.stringify(input) });
 export const updateQuote = (shopId: string, leadId: string, quoteId: string, input: Record<string, unknown>) =>

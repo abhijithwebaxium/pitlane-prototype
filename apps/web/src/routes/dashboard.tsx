@@ -77,6 +77,9 @@ function DashboardPage() {
     month: 'long',
     day: 'numeric',
   });
+  const unassignedJobs = jobs.filter(job => job.status === 'CHECKED_IN');
+  const qualityJobs = jobs.filter(job => job.status === 'QUALITY_CHECK');
+  const overdueJobs = jobs.filter(job => job.status === 'IN_PROGRESS' && (job as any).eta && new Date((job as any).eta) < new Date());
 
   if (loading && !data) {
     return (
@@ -180,6 +183,18 @@ function DashboardPage() {
           <span>View invoices, collect payments, run reports</span>
         </Link>
       </div>
+
+      <AnimatedSurface className="panel">
+        <div className="panelHead"><div className="panelTitle">Manager floor attention</div><Button className="btn-ghost btn-sm" onClick={handleRefresh}>Refresh</Button></div>
+        <div className="metricsGrid" data-columns="3">
+          <div className="metricCard metric-orange"><span className="metricValue">{unassignedJobs.length}</span><span className="metricLabel">Unassigned jobs</span></div>
+          <div className="metricCard metric-purple"><span className="metricValue">{qualityJobs.length}</span><span className="metricLabel">Quality checks</span></div>
+          <div className="metricCard metric-red"><span className="metricValue">{overdueJobs.length}</span><span className="metricLabel">Overdue jobs</span></div>
+        </div>
+        {unassignedJobs.length === 0 && qualityJobs.length === 0 && overdueJobs.length === 0
+          ? <p className="muted">No floor exceptions require attention.</p>
+          : <div className="jobList">{[...unassignedJobs, ...qualityJobs, ...overdueJobs].map(job => <div className="jobRow" key={`attention-${job.id}`}><div><strong>{job.vehicle?.registrationNumber ?? 'Vehicle'}</strong><span>{job.customer?.name} · {job.status === 'CHECKED_IN' ? 'Needs technician assignment' : job.status === 'QUALITY_CHECK' ? 'Waiting for quality sign-off' : 'Past estimated completion'}</span></div><Link to="/operations" className="btn btn-primary btn-sm">Open operations</Link></div>)}</div>}
+      </AnimatedSurface>
 
       {/* Live jobs panel */}
       <AnimatedSurface className="panel">

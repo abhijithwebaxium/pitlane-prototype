@@ -5,6 +5,27 @@ import { db } from '../db.js';
 import { shopAccess, managerRoles } from '../middleware.js';
 
 export function registerShopRoutes(app: FastifyInstance) {
+  app.get('/api/v1/shops/:shopId/shifts', async (request) => {
+    const { shopId } = request.params as { shopId: string };
+    await shopAccess(request, shopId);
+    const q = request.query as { from?: string; to?: string };
+    return db.staffShift.findMany({ where: { shopId, ...(q.from || q.to ? { shiftDate: { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lte: new Date(q.to) } : {}) } } : {}) }, include: { membership: { include: { user: { select: { displayName: true, username: true } } } } }, orderBy: [{ shiftDate: 'asc' }, { startTime: 'asc' }] });
+  });
+  app.post('/api/v1/shops/:shopId/shifts', async (request, reply) => {
+    const { shopId } = request.params as { shopId: string };
+    await shopAccess(request, shopId, [...managerRoles]);
+    const input = z.object({ membershipId: z.string().uuid(), shiftDate: z.string().date(), startTime: z.string().regex(/^\d{2}:\d{2}$/), endTime: z.string().regex(/^\d{2}:\d{2}$/), notes: z.string().optional() }).parse(request.body);
+    if (input.startTime >= input.endTime) return reply.badRequest('Shift end time must be after start time');
+    const member = await db.shopMembership.findFirst({ where: { id: input.membershipId, shopId, status: 'ACTIVE' } });
+    if (!member) return reply.notFound('Active staff member not found');
+    const overlap = await db.staffShift.findFirst({ where: { shopId, membershipId: input.membershipId, shiftDate: new Date(input.shiftDate), startTime: { lt: input.endTime }, endTime: { gt: input.startTime } } });
+    if (overlap) return reply.conflict('Staff member already has an overlapping shift');
+    return reply.code(201).send(await db.staffShift.create({ data: { ...input, shopId, shiftDate: new Date(input.shiftDate) } }));
+  });
+  app.delete('/api/v1/shops/:shopId/shifts/:shiftId', async (request, reply) => { const { shopId, shiftId } = request.params as { shopId: string; shiftId: string }; await shopAccess(request, shopId, [...managerRoles]); const shift = await db.staffShift.findFirst({ where: { id: shiftId, shopId } }); if (!shift) return reply.notFound('Shift not found'); await db.staffShift.delete({ where: { id: shiftId } }); return reply.code(204).send(); });
+  app.patch('/api/v1/shops/:shopId/shifts/:shiftId', async (request, reply) => { const { shopId, shiftId } = request.params as { shopId: string; shiftId: string }; await shopAccess(request, shopId, [...managerRoles]); const input = z.object({ membershipId: z.string().uuid().optional(), shiftDate: z.string().date().optional(), startTime: z.string().regex(/^\d{2}:\d{2}$/).optional(), endTime: z.string().regex(/^\d{2}:\d{2}$/).optional(), notes: z.string().optional() }).parse(request.body); const current = await db.staffShift.findFirst({ where: { id: shiftId, shopId } }); if (!current) return reply.notFound('Shift not found'); const start = input.startTime ?? current.startTime, end = input.endTime ?? current.endTime; if (start >= end) return reply.badRequest('Shift end time must be after start time'); return db.staffShift.update({ where: { id: shiftId }, data: { ...input, ...(input.shiftDate ? { shiftDate: new Date(input.shiftDate) } : {}) } }); });
+  app.post('/api/v1/shops/:shopId/shifts/:shiftId/clock-in', async (request, reply) => { const { shopId, shiftId } = request.params as { shopId: string; shiftId: string }; const access = await shopAccess(request, shopId); const shift = await db.staffShift.findFirst({ where: { id: shiftId, shopId, membership: { userId: access.userId } } }); if (!shift) return reply.notFound('Your shift was not found'); return db.staffShift.update({ where: { id: shiftId }, data: { checkedInAt: new Date(), checkedOutAt: null } }); });
+  app.post('/api/v1/shops/:shopId/shifts/:shiftId/clock-out', async (request, reply) => { const { shopId, shiftId } = request.params as { shopId: string; shiftId: string }; const access = await shopAccess(request, shopId); const shift = await db.staffShift.findFirst({ where: { id: shiftId, shopId, membership: { userId: access.userId } } }); if (!shift) return reply.notFound('Your shift was not found'); return db.staffShift.update({ where: { id: shiftId }, data: { checkedOutAt: new Date() } }); });
   // ── Shop profile ───────────────────────────────────────────────────────────
   app.get('/api/v1/shops/:shopId', async (request) => {
     const { shopId } = request.params as { shopId: string };
@@ -173,13 +194,21 @@ export function registerShopRoutes(app: FastifyInstance) {
       .object({
         role: z.enum(['MANAGER', 'TECHNICIAN', 'FRONT_DESK', 'FINANCE']).optional(),
         status: z.enum(['ACTIVE', 'SUSPENDED']).optional(),
+        displayName: z.string().trim().min(2).optional(),
+        email: z.string().email().optional(),
+        phone: z.string().optional(),
+        password: z.string().min(8).optional(),
       })
       .parse(request.body);
     const membership = await db.shopMembership.findFirst({
       where: { id: membershipId, shopId },
     });
     if (!membership) return reply.notFound('Membership not found');
-    return db.shopMembership.update({ where: { id: membershipId }, data: input });
+    const { displayName, email, phone, password, role, status } = input;
+    if (displayName || email || phone || password) {
+      await db.user.update({ where: { id: membership.userId }, data: { ...(displayName ? { displayName } : {}), ...(email ? { email } : {}), ...(phone ? { phone } : {}), ...(password ? { passwordHash: await argon2.hash(password) } : {}) } });
+    }
+    return db.shopMembership.update({ where: { id: membershipId }, data: { ...(role ? { role } : {}), ...(status ? { status } : {}) } });
   });
 
   app.delete('/api/v1/shops/:shopId/members/:membershipId', async (request, reply) => {
@@ -233,11 +262,18 @@ export function registerShopRoutes(app: FastifyInstance) {
       where: { id: customerId, shopId },
       include: {
         vehicles: { where: { isArchived: false } },
+        jobs: { orderBy: { createdAt: 'desc' }, take: 25, include: { vehicle: true, services: true, invoice: { select: { id: true, total: true, paidAmount: true, status: true } }, communications: { orderBy: { sentAt: 'desc' }, take: 10 } } },
         _count: { select: { jobs: true } },
       },
     });
     if (!customer) return reply.notFound('Customer not found');
     return customer;
+  });
+  app.get('/api/v1/shops/:shopId/customers/:customerId/balance', async (request, reply) => {
+    const { shopId, customerId } = request.params as { shopId: string; customerId: string };
+    await shopAccess(request, shopId);
+    const invoices = await db.invoice.findMany({ where: { shopId, job: { customerId } }, select: { id: true, jobId: true, total: true, paidAmount: true, status: true, invoiceNumber: true }, orderBy: { createdAt: 'desc' } });
+    return { customerId, outstanding: invoices.reduce((sum, invoice) => sum + Math.max(0, Number(invoice.total) - Number(invoice.paidAmount)), 0), invoices };
   });
 
   app.post('/api/v1/shops/:shopId/customers', async (request, reply) => {

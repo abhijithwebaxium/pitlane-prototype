@@ -255,6 +255,7 @@ model Shop {
   customerSubscriptions CustomerSubscription[]
   stockMovements        StockMovement[]
   auditLogs             AuditLog[]
+  staffShifts           StaffShift[]
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
 }
@@ -269,6 +270,7 @@ model ShopMembership {
   user            User                @relation(fields: [userId], references: [id])
   assignedJobs    Job[]               @relation("AssignedTechnician")
   assignedLeads   Lead[]              @relation("LeadMembership")
+  shifts          StaffShift[]
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 
@@ -548,9 +550,27 @@ model Booking {
   jobs            Job[]
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
-
   @@index([shopId, status])
   @@index([shopId, scheduledAt])
+}
+
+model StaffShift {
+  id           String         @id @default(uuid())
+  shopId       String
+  membershipId String
+  shiftDate    DateTime       @db.Date
+  startTime    String
+  endTime      String
+  notes        String?
+  checkedInAt  DateTime?
+  checkedOutAt DateTime?
+  shop         Shop           @relation(fields: [shopId], references: [id])
+  membership   ShopMembership @relation(fields: [membershipId], references: [id])
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([shopId, shiftDate])
+  @@index([membershipId, shiftDate])
 }
 
 model BookingService {

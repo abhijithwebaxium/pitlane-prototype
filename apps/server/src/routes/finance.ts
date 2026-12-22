@@ -55,8 +55,7 @@ export function registerFinanceRoutes(app: FastifyInstance) {
     const gstAmount = Math.round((taxable * gstRate) / 100 * 100) / 100;
     const total = taxable + gstAmount;
     const invoiceNumber = await nextInvoiceNumber(shopId);
-    return reply.code(201).send(
-      await db.invoice.create({
+    const invoice = await db.invoice.create({
         data: {
           shopId,
           jobId,
@@ -68,8 +67,10 @@ export function registerFinanceRoutes(app: FastifyInstance) {
           total,
           notes: input.notes,
         },
-      }),
-    );
+      });
+    const recipients = await db.shopMembership.findMany({ where: { shopId, status: 'ACTIVE' }, select: { userId: true } });
+    await db.notification.createMany({ data: recipients.map(r => ({ shopId, userId: r.userId, kind: 'INVOICE_CREATED', title: 'Invoice created', body: `Invoice ${invoice.invoiceNumber ?? invoice.id.slice(-8)} is ready.`, linkType: 'JOB', linkId: jobId })) });
+    return reply.code(201).send(invoice);
   });
 
   app.get('/api/v1/shops/:shopId/jobs/:jobId/invoice', async (request, reply) => {
@@ -108,6 +109,8 @@ export function registerFinanceRoutes(app: FastifyInstance) {
       data: { invoiceId: invoice.id, recordedBy: access.userId, amount: input.amount, method: input.method, reference: input.reference },
     });
     await db.invoice.update({ where: { id: invoice.id }, data: { paidAmount, status } });
+    const recipients = await db.shopMembership.findMany({ where: { shopId, status: 'ACTIVE' }, select: { userId: true } });
+    await db.notification.createMany({ data: recipients.map(r => ({ shopId, userId: r.userId, kind: status === 'PAID' ? 'RECEIPT_READY' : 'PAYMENT_RECEIVED', title: status === 'PAID' ? 'Payment complete' : 'Payment received', body: status === 'PAID' ? 'Invoice is fully paid and the receipt is ready.' : `Payment of ₹${input.amount.toLocaleString('en-IN')} recorded.`, linkType: 'JOB', linkId: jobId })) });
     return reply.code(201).send(payment);
   });
 

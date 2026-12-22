@@ -20,7 +20,8 @@
     "web:build": "npm --workspace @pitlane/web run build",
     "typecheck:web": "npm --workspace @pitlane/web run typecheck",
     "db:generate": "npm --workspace @pitlane/server run db:generate",
-    "db:migrate": "prisma migrate dev --schema apps/server/prisma/schema.prisma"
+    "db:migrate": "prisma migrate dev --schema apps/server/prisma/schema.prisma",
+    "web:smoke": "npm run web:build && node scripts/web-smoke.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1193.0",

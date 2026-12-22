@@ -2,7 +2,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
 import { Alert, BackHandler, Image, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { assignRemoteJob, confirmJobPhoto, createCustomer, createJobInvoice, createRemoteJob, createVehicle, findCustomers, getJobInvoice, getJobs, getMembers, getMe, getServices, getStoredToken, login, presignJobPhoto, recordJobPayment, transitionRemoteJob, uploadPhotoWithProgress } from './api';
+import { assignRemoteJob, completeJobChecklistItem, confirmJobPhoto, createCustomer, createJobInvoice, createRemoteJob, createVehicle, findCustomers, getJobChecklist, getJobInvoice, getJobs, getMembers, getMe, getServices, getStoredToken, logJobCommunication, login, presignJobPhoto, recordJobPayment, transitionRemoteJob, uploadPhotoWithProgress } from './api';
 import type { RemoteJob } from './api';
 import type { Session, ShopMember, ShopService } from './api';
 import { advance, normalizePlate, owner, tasks } from './workflow';
@@ -77,6 +77,7 @@ function Workshop({ session }: { session: Session }) {
   const [selectedTechnician, setSelectedTechnician] = useState('');
   const [vehiclePhoto, setVehiclePhoto] = useState<string | null>(null);
   const [photoProgress, setPhotoProgress] = useState(0);
+  const [remoteChecklist, setRemoteChecklist] = useState<any[]>([]);
   const [remoteMembers, setRemoteMembers] = useState<ShopMember[]>([]);
   const [remoteServices, setRemoteServices] = useState<ShopService[]>([]);
   const [remoteConfigError, setRemoteConfigError] = useState(false);
@@ -127,6 +128,40 @@ function Workshop({ session }: { session: Session }) {
     return () => subscription.remove();
   }, [intake, selected]);
   const openJob = (item: Job) => { setSelected(item.id); setEstimate(String(item.estimate ?? '')); setSelectedTechnician(item.technician ?? ''); };
+  useEffect(() => {
+    if (!job?.remoteId || role !== 'Technician') { setRemoteChecklist([]); return; }
+    getJobChecklist(session.membership!.shopId, job.remoteId, session.accessToken)
+      .then(items => setRemoteChecklist(items))
+      .catch(() => setRemoteChecklist([]));
+  }, [selected, job?.remoteId, role]);
+  const completeRemoteChecklist = async (item: any) => {
+    if (!job?.remoteId) return;
+    try {
+      const updated = await completeJobChecklistItem(session.membership!.shopId, job.remoteId, item.id, session.accessToken);
+      setRemoteChecklist(current => current.map(entry => entry.id === updated.id ? updated : entry));
+    } catch (error) { Alert.alert('Could not update checklist', error instanceof Error ? error.message : 'Try again.'); }
+  };
+  const reportBlocker = () => {
+    if (!job?.remoteId) return;
+    Alert.prompt('Report blocker', 'Describe what is blocking this job.', async text => {
+      if (!text?.trim()) return;
+      try { await logJobCommunication(session.membership!.shopId, job.remoteId!, session.accessToken, { channel: 'INTERNAL', direction: 'OUTBOUND', content: `BLOCKER: ${text.trim()}` }); Alert.alert('Blocker reported', 'The manager has been notified.'); }
+      catch (error) { Alert.alert('Could not report blocker', error instanceof Error ? error.message : 'Try again.'); }
+    });
+  };
+  const captureWorkPhoto = async () => {
+    if (!job?.remoteId) return;
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) { Alert.alert('Camera permission needed', 'Allow camera access to capture work evidence.'); return; }
+    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, allowsEditing: true, quality: 0.75 });
+    if (result.canceled) return;
+    try {
+      const signed = await presignJobPhoto(session.membership!.shopId, job.remoteId, session.accessToken, { contentType: 'image/jpeg', photoKind: 'DURING' });
+      await uploadPhotoWithProgress(signed.uploadUrl, result.assets[0].uri, 'image/jpeg', () => undefined);
+      await confirmJobPhoto(session.membership!.shopId, job.remoteId, session.accessToken, { key: signed.key, contentType: 'image/jpeg', photoKind: 'DURING' });
+      Alert.alert('Photo added', 'Work evidence was uploaded successfully.');
+    } catch (error) { Alert.alert('Photo upload failed', error instanceof Error ? error.message : 'Try again.'); }
+  };
   const createJob = async () => {
     const vehicle = draft.vehicle.trim(), plate = draft.plate.trim().toUpperCase(), scope = selectedWorks.join(', ');
     if (!vehicle || !normalizePlate(plate) || !scope || !draft.customerName.trim() || !draft.customerPhone.trim() || !draft.make.trim() || !draft.model.trim()) {
@@ -302,13 +337,18 @@ function Workshop({ session }: { session: Session }) {
             <ActionButton primary label={selectedTechnician ? `Assign to ${selectedTechnician}` : 'Select a technician'} onPress={() => update({ technician: selectedTechnician })} />
           </>}
           {role === 'Technician' && <>
-            <Text style={styles.heading}>Workshop checklist</Text>
-            {tasks(job).map((task, index) => <View key={task} style={styles.row}>
+            <Text style={styles.heading}>My job checklist</Text>
+            {job.remoteId && <View style={{ flexDirection: 'row', gap: 8 }}><ActionButton label="Capture work photo" onPress={captureWorkPhoto} /><ActionButton label="Report blocker" onPress={reportBlocker} /></View>}
+            {remoteChecklist.length > 0 ? remoteChecklist.map(item => <View key={item.id} style={styles.row}>
+              <Text style={[styles.body, styles.rowText]}>{item.label}</Text>
+              {item.isDone ? <Text style={styles.muted}>Done</Text> : <ActionButton label={item.mandatory ? 'Complete' : 'Skip'} primary={item.mandatory} onPress={() => completeRemoteChecklist(item)} />}
+            </View>) : tasks(job).map((task, index) => <View key={task} style={styles.row}>
               <Text style={[styles.body, styles.rowText]}>{task}</Text>
               {job.stage === 'In workshop' && index === job.done
                 ? <ActionButton label={index === tasks(job).length - 1 ? 'Hand off' : 'Mark done'} primary onPress={() => update()} />
                 : <Text style={styles.muted}>{index < job.done ? 'Done' : 'Pending'}</Text>}
             </View>)}
+            {job.remoteId && remoteChecklist.length === 0 && <ActionButton label="Reload checklist" onPress={() => getJobChecklist(session.membership!.shopId, job.remoteId!, session.accessToken).then(setRemoteChecklist).catch(() => Alert.alert('Checklist unavailable', 'Try again later.'))} />}
           </>}
           {owner[job.stage] === role && actionLabels[job.stage] &&
             <ActionButton primary label={actionLabels[job.stage]!} onPress={() => update()} />}

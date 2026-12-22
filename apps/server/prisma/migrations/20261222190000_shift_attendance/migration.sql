@@ -1,0 +1,2 @@
+ALTER TABLE "StaffShift" ADD COLUMN "checkedInAt" TIMESTAMP(3);
+ALTER TABLE "StaffShift" ADD COLUMN "checkedOutAt" TIMESTAMP(3);

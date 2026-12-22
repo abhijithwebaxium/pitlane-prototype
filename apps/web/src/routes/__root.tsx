@@ -64,6 +64,7 @@ function Root() {
   const loggedIn = isLoggedIn();
 
   const [unreadCount, setUnreadCount] = useState(0);
+  const [offline, setOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false);
 
   useEffect(() => {
     if (!loggedIn) return;
@@ -71,6 +72,7 @@ function Root() {
       .then(res => setUnreadCount(res.count))
       .catch(() => {});
   }, [loggedIn, pathname]);
+  useEffect(() => { const offlineHandler = () => setOffline(true); const onlineHandler = () => setOffline(false); window.addEventListener('offline', offlineHandler); window.addEventListener('online', onlineHandler); return () => { window.removeEventListener('offline', offlineHandler); window.removeEventListener('online', onlineHandler); }; }, []);
 
   const handleLogout = async () => {
     const refresh = getRefreshToken();
@@ -84,6 +86,9 @@ function Root() {
     : '??';
 
   const roleLabel = isPlatformAdmin ? 'Platform Admin' : role || 'Member';
+  const canFinance = ['SHOP_OWNER', 'MANAGER', 'FINANCE'].includes(role);
+  const canManage = ['SHOP_OWNER', 'MANAGER', 'FRONT_DESK'].includes(role);
+  const canOperate = ['SHOP_OWNER', 'MANAGER', 'FRONT_DESK', 'TECHNICIAN'].includes(role);
 
   const shopName = getShopName() || (shopId ? `Shop ···${shopId.slice(-4)}` : '');
 
@@ -117,12 +122,12 @@ function Root() {
             <div className="navSection">
               <span className="navSectionLabel">Main</span>
               <NavLink to="/dashboard"     icon="chart-column"      label="Dashboard"     pathname={pathname} />
-              <NavLink to="/operations"    icon="hammer"     label="Operations"    pathname={pathname} />
-              <NavLink to="/bookings"      icon="calendar"   label="Bookings"      pathname={pathname} />
-              <NavLink to="/crm"           icon="users"      label="CRM"           pathname={pathname} />
-              <NavLink to="/finance"       icon="credit-card" label="Finance"       pathname={pathname} />
-              <NavLink to="/inventory"     icon="blocks"       label="Inventory"     pathname={pathname} />
-              <NavLink to="/procurement"   icon="forklift"      label="Procurement"   pathname={pathname} />
+              {canOperate && <NavLink to="/operations" icon="hammer" label="Operations" pathname={pathname} />}
+              {canManage && <NavLink to="/bookings" icon="calendar" label="Bookings" pathname={pathname} />}
+              {canManage && <NavLink to="/crm" icon="users" label="CRM" pathname={pathname} />}
+              {canFinance && <NavLink to="/finance" icon="credit-card" label="Finance" pathname={pathname} />}
+              {canManage && <NavLink to="/inventory" icon="blocks" label="Inventory" pathname={pathname} />}
+              {canManage && <NavLink to="/procurement" icon="forklift" label="Procurement" pathname={pathname} />}
               <NavLink to="/tickets"       icon="message-circle"       label="Support"       pathname={pathname} />
               <NavLink to="/subscriptions" icon="repeat"     label="Subscriptions" pathname={pathname} />
               <NavLink
@@ -180,6 +185,7 @@ function Root() {
 
       {/* ── Main content ── */}
       <main className="mainContent">
+        {offline && <div role="status" className="panel" style={{ margin: '12px 20px 0', color: 'var(--text-muted)' }}>You are offline. Saved drafts will remain available and can be submitted when you reconnect.</div>}
         <div className="pageWrapper" ref={pageScope}>
           <Outlet />
         </div>

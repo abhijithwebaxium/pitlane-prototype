@@ -4,7 +4,7 @@ import { useToastFeedback } from '../toasts';
 import { AnimatedSurface, Button, CreateModal } from '../animated-ui';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
-import { getLeads, getLead, createLead, updateLead, createFollowup, createQuote, updateQuote, convertLead, getMembers } from '../api';
+import { getLeads, getLead, createLead, updateLead, createFollowup, completeFollowup, createQuote, updateQuote, convertLead, getMembers } from '../api';
 import { getShopId, isLoggedIn } from '../auth';
 
 export const Route = createFileRoute('/crm')({ component: CrmPage });
@@ -178,10 +178,10 @@ function CrmPage() {
 
             <h3>Follow-ups ({selectedLead.followups?.length ?? 0})</h3>
             {selectedLead.followups?.map((f: any) => (
-              <div key={f.id} className="timelineItem">
+                <div key={f.id} className="timelineItem">
                 <div className="timelineDate">{new Date(f.followUpAt).toLocaleDateString()}</div>
                 <p>{f.note}</p>
-                {f.doneAt && <span className="badge badge-green">Done</span>}
+                {f.doneAt ? <span className="badge badge-green">Done</span> : <><span className={`badge ${new Date(f.followUpAt) < new Date() ? 'badge-red' : 'badge-orange'}`}>{new Date(f.followUpAt) < new Date() ? 'Overdue' : 'Pending'}</span><Button className="btn-ghost btn-sm" onClick={() => run(async () => { await completeFollowup(shopId, selectedLead.id, f.id); setSelectedLead(await getLead(shopId, selectedLead.id)); }, 'Follow-up completed')}>Mark done</Button></>}
               </div>
             ))}
             <Button className="btn-primary" onClick={() => { setError(''); setLeadAction('followup'); }}>Schedule follow-up</Button>

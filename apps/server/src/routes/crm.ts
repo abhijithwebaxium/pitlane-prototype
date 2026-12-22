@@ -126,16 +126,17 @@ export function registerCrmRoutes(app: FastifyInstance) {
       .parse(request.body);
     const lead = await db.lead.findFirst({ where: { id: leadId, shopId } });
     if (!lead) return reply.notFound('Lead not found');
-    return reply.code(201).send(
-      await db.leadFollowup.create({
+    const followup = await db.leadFollowup.create({
         data: {
           leadId,
           note: input.note,
           followUpAt: new Date(input.followUpAt),
           createdById: access.userId,
         },
-      }),
-    );
+      });
+    const recipients = await db.shopMembership.findMany({ where: { shopId, status: 'ACTIVE' }, select: { userId: true } });
+    await db.notification.createMany({ data: recipients.map(r => ({ shopId, userId: r.userId, kind: 'FOLLOWUP_DUE', title: 'Follow-up scheduled', body: `${lead.name}: ${input.note}`, linkType: 'LEAD', linkId: leadId })) });
+    return reply.code(201).send(followup);
   });
 
   app.patch(`${base}/:leadId/followups/:followupId/done`, async (request, reply) => {
@@ -205,6 +206,10 @@ export function registerCrmRoutes(app: FastifyInstance) {
     if (input.status === 'ACCEPTED') data.acceptedAt = new Date();
     if (input.status === 'REJECTED') data.rejectedAt = new Date();
     const updated = await db.leadQuote.update({ where: { id: quoteId }, data });
+    if (input.status === 'SENT') {
+      const recipients = await db.shopMembership.findMany({ where: { shopId, status: 'ACTIVE' }, select: { userId: true } });
+      await db.notification.createMany({ data: recipients.map(r => ({ shopId, userId: r.userId, kind: 'QUOTE_SENT', title: 'Quote sent', body: `Quote for ${Number(updated.amount).toLocaleString('en-IN')} is awaiting a response.`, linkType: 'LEAD', linkId: leadId })) });
+    }
     if (input.status === 'ACCEPTED') {
       await db.lead.update({ where: { id: leadId }, data: { status: 'INTERESTED' } });
     }

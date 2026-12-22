@@ -122,6 +122,7 @@ export function registerJobRoutes(app: FastifyInstance) {
         serviceIds: z.array(z.string().uuid()).min(1),
         assignedToId: z.string().uuid().nullable().optional(),
         description: z.string().max(2000).optional(),
+        draft: z.boolean().optional(),
         bookingId: z.string().uuid().optional(),
       })
       .parse(request.body);
@@ -142,7 +143,7 @@ export function registerJobRoutes(app: FastifyInstance) {
     if (input.assignedToId && !assignedMembership) {
       return reply.badRequest('Technician is not an active member of this shop');
     }
-    const status = assignedMembership ? 'ASSIGNED' : 'CHECKED_IN';
+    const status = input.draft ? 'DRAFT' : (assignedMembership ? 'ASSIGNED' : 'CHECKED_IN');
     const job = await db.job.create({
       data: {
         shopId,
@@ -227,6 +228,9 @@ export function registerJobRoutes(app: FastifyInstance) {
         linkId: job.id,
       },
     });
+    const now = new Date();
+    const shift = await db.staffShift.findFirst({ where: { shopId, membershipId: technician.id, shiftDate: new Date(now.toISOString().slice(0, 10)), startTime: { lte: now.toTimeString().slice(0, 5) }, endTime: { gt: now.toTimeString().slice(0, 5) } } });
+    if (!shift) await db.notification.create({ data: { shopId, userId: access.userId, kind: 'ASSIGNMENT_OUTSIDE_SHIFT', title: 'Assignment outside shift', body: 'This technician has no active shift scheduled at the current time.', linkType: 'JOB', linkId: job.id } });
     return updated;
   });
 
@@ -245,7 +249,7 @@ export function registerJobRoutes(app: FastifyInstance) {
       .parse(request.body);
     const job = await db.job.findFirst({
       where: { id: jobId, shopId },
-      include: { services: { include: { service: true } }, photos: true },
+      include: { services: { include: { service: true } }, photos: true, checklist: true },
     });
     if (!job) return reply.notFound('Job not found');
     if (access.membershipRole === 'TECHNICIAN' && job.assignedToId !== access.membershipId) {
@@ -254,13 +258,21 @@ export function registerJobRoutes(app: FastifyInstance) {
     if (!allowedTransitions[job.status]?.includes(input.toStatus)) {
       return reply.badRequest(`Invalid transition from ${job.status} to ${input.toStatus}`);
     }
-    if (job.version !== input.version) throw new Error('JOB_VERSION_CONFLICT');
+    if (job.version !== input.version) return reply.code(409).send({ error: { code: 'JOB_VERSION_CONFLICT', message: 'This job was updated by someone else. Reload before continuing.' } });
     // Required photo check before quality check
     if (input.toStatus === 'QUALITY_CHECK') {
+      const incomplete = job.checklist.filter(item => item.mandatory && !item.isDone);
+      if (incomplete.length) return reply.badRequest(`Complete mandatory checklist items before quality check: ${incomplete.map(item => item.label).join(', ')}`);
       const needsBefore = job.services.some((item) => item.service.requiresBeforePhoto);
       const hasBefore = job.photos.some((p) => p.photoKind === 'BEFORE' || p.photoKind === 'VEHICLE');
       if (needsBefore && !hasBefore) {
         return reply.badRequest('A required before photo must be uploaded before quality check.');
+      }
+    }
+    if (input.toStatus === 'COMPLETED') {
+      const invoice = await db.invoice.findUnique({ where: { jobId: job.id }, select: { status: true, total: true, paidAmount: true } });
+      if (!invoice || invoice.status !== 'PAID' || Number(invoice.paidAmount) + 0.001 < Number(invoice.total)) {
+        return reply.badRequest('The invoice must be fully paid before the job can be completed.');
       }
     }
     const updated = await db.job.update({
@@ -280,6 +292,10 @@ export function registerJobRoutes(app: FastifyInstance) {
         toStatus: input.toStatus as never,
       },
     });
+    if (input.toStatus === 'READY_FOR_HANDOVER' || input.toStatus === 'COMPLETED') {
+      const recipients = await db.shopMembership.findMany({ where: { shopId, status: 'ACTIVE' }, select: { userId: true } });
+      await db.notification.createMany({ data: recipients.map(r => ({ shopId, userId: r.userId, kind: input.toStatus === 'READY_FOR_HANDOVER' ? 'JOB_READY_FOR_PICKUP' : 'JOB_COMPLETED', title: input.toStatus === 'READY_FOR_HANDOVER' ? 'Vehicle ready for pickup' : 'Job completed', body: input.toStatus === 'READY_FOR_HANDOVER' ? 'A vehicle has passed quality check and is ready for customer handover.' : 'The job has been completed and paid.', linkType: 'JOB', linkId: job.id })) });
+    }
     return updated;
   });
 

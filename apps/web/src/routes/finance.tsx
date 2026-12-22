@@ -5,7 +5,7 @@ import { useToastFeedback } from '../toasts';
 import { AnimatedSurface, Button, CreateModal } from '../animated-ui';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
-import { getInvoices, getPayments, getExpenses, createExpense, getFinanceReport } from '../api';
+import { getInvoices, getPayments, getExpenses, createExpense, getFinanceReport, getJobs } from '../api';
 import { getShopId, isLoggedIn } from '../auth';
 
 export const Route = createFileRoute('/finance')({ component: FinancePage });
@@ -24,6 +24,7 @@ function FinancePage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [analyticsJobs, setAnalyticsJobs] = useState<any[]>([]);
 
   // Expense form
   const [showExpenseForm, setShowExpenseForm] = useState(false);
@@ -44,7 +45,8 @@ function FinancePage() {
     if (showLoading) setLoading(true); setError('');
     try {
       if (tab === 'report') {
-        setReport(await getFinanceReport(shopId, from || undefined, to || undefined));
+        const [financeReport, jobResult] = await Promise.all([getFinanceReport(shopId, from || undefined, to || undefined), getJobs(shopId, { page: '1' })]);
+        setReport(financeReport); setAnalyticsJobs(jobResult.data);
       } else if (tab === 'invoices') {
         const params: Record<string, string> = {};
         if (statusFilter) params.status = statusFilter;
@@ -71,6 +73,16 @@ function FinancePage() {
     try { setError(''); await action(); setNotice(message); await load(false); }
     catch (err) { setError(err instanceof Error ? err.message : 'Action failed'); }
   };
+  const completedJobs = analyticsJobs.filter(j => j.status === 'COMPLETED' && j.createdAt && j.completedAt);
+  const averageCompletionHours = completedJobs.length ? completedJobs.reduce((sum, j) => sum + (new Date(j.completedAt).getTime() - new Date(j.createdAt).getTime()) / 3600000, 0) / completedJobs.length : 0;
+  const technicianPerformance = Object.entries(analyticsJobs.reduce((counts: Record<string, number>, job: any) => { const name = job.assignedTo?.user?.displayName ?? 'Unassigned'; counts[name] = (counts[name] ?? 0) + 1; return counts; }, {}));
+  const serviceRevenue = Object.entries(analyticsJobs.flatMap((job: any) => job.services ?? []).reduce((totals: Record<string, number>, service: any) => { totals[service.serviceNameSnapshot] = (totals[service.serviceNameSnapshot] ?? 0) + Number(service.lineTotal ?? 0); return totals; }, {}));
+  const dailyThroughput = Object.entries(analyticsJobs.reduce((totals: Record<string, number>, job: any) => { const day = job.createdAt ? new Date(job.createdAt).toLocaleDateString('en-IN') : 'Unknown'; totals[day] = (totals[day] ?? 0) + 1; return totals; }, {}));
+  const customerCounts = Object.values(analyticsJobs.reduce((counts: Record<string, number>, job: any) => { if (job.customer?.id) counts[job.customer.id] = (counts[job.customer.id] ?? 0) + 1; return counts; }, {})) as number[];
+  const retentionRate = customerCounts.length ? (customerCounts.filter(count => count > 1).length / customerCounts.length) * 100 : 0;
+  const exportReport = () => { const blob = new Blob([JSON.stringify({ report, jobs: analyticsJobs, technicianPerformance, serviceRevenue }, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = 'pitlane-report.json'; link.click(); URL.revokeObjectURL(url); };
+  const exportCsv = () => { const rows = [['Registration', 'Customer', 'Status', 'Technician', 'Services'], ...analyticsJobs.map(job => [job.vehicle?.registrationNumber ?? '', job.customer?.name ?? '', job.status ?? '', job.assignedTo?.user?.displayName ?? 'Unassigned', (job.services ?? []).map((s: any) => s.serviceNameSnapshot).join('; ')] )]; const csv = rows.map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\n'); const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = 'pitlane-jobs-report.csv'; link.click(); URL.revokeObjectURL(url); };
+  const setPreset = (days: number) => { const end = new Date(); const start = new Date(); start.setDate(end.getDate() - (days - 1)); setFrom(start.toISOString().slice(0, 10)); setTo(end.toISOString().slice(0, 10)); };
 
   const handleAddExpense = () => run(async () => {
     await createExpense(shopId, {
@@ -83,6 +95,8 @@ function FinancePage() {
     setExpCategory(''); setExpDescription(''); setExpAmount(''); setExpPaidAt(''); setExpReference('');
     setShowExpenseForm(false);
   }, 'Expense recorded');
+  const downloadReceipt = (invoice: any) => { const receipt = { receiptNumber: `R-${invoice.invoiceNumber ?? invoice.id.slice(-8)}`, invoiceNumber: invoice.invoiceNumber, customer: invoice.job?.customer?.name, vehicle: invoice.job?.vehicle?.registrationNumber, total: Number(invoice.total), paid: Number(invoice.paidAmount), balance: Math.max(0, Number(invoice.total) - Number(invoice.paidAmount)), payments: invoice.payments ?? [], issuedAt: invoice.issuedAt }; const blob = new Blob([JSON.stringify(receipt, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `${receipt.receiptNumber}.json`; link.click(); URL.revokeObjectURL(url); };
+  const printReceipt = (invoice: any) => { const popup = window.open('', '_blank', 'width=720,height=720'); if (!popup) return; popup.document.write(`<html><head><title>Receipt ${invoice.invoiceNumber ?? invoice.id.slice(-8)}</title><style>body{font-family:Arial;padding:32px;color:#172018}h1{margin-bottom:4px}table{width:100%;border-collapse:collapse;margin-top:24px}td{padding:8px;border-bottom:1px solid #ddd}.total{font-size:20px;font-weight:bold}</style></head><body><h1>Pitlane Receipt</h1><p>Receipt: R-${invoice.invoiceNumber ?? invoice.id.slice(-8)}</p><p>Customer: ${invoice.job?.customer?.name ?? ''}<br>Vehicle: ${invoice.job?.vehicle?.registrationNumber ?? ''}</p><table><tr><td>Total</td><td class="total">₹${Number(invoice.total).toLocaleString('en-IN')}</td></tr><tr><td>Paid</td><td>₹${Number(invoice.paidAmount).toLocaleString('en-IN')}</td></tr><tr><td>Balance</td><td>₹${Math.max(0, Number(invoice.total) - Number(invoice.paidAmount)).toLocaleString('en-IN')}</td></tr></table><p>Issued ${new Date(invoice.issuedAt).toLocaleString('en-IN')}</p><script>window.print()</script></body></html>`); popup.document.close(); };
 
   return (
     <section className="page">
@@ -97,6 +111,7 @@ function FinancePage() {
 
 
       <div className="filterRow">
+        <Button className="btn-ghost btn-sm" onClick={() => setPreset(1)}>Today</Button><Button className="btn-ghost btn-sm" onClick={() => setPreset(7)}>7 days</Button><Button className="btn-ghost btn-sm" onClick={() => setPreset(30)}>30 days</Button>
         <label>From<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>To<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
         {tab === 'invoices' && <label>Status<WorkspaceSelect value={statusFilter} onValueChange={value => setStatusFilter(value)}>
@@ -109,6 +124,7 @@ function FinancePage() {
 
       {!loading && tab === 'report' && report && (
         <div>
+          <div className="pageHeadRight"><Button className="btn-ghost btn-sm" onClick={exportReport}>Export JSON</Button><Button className="btn-ghost btn-sm" onClick={exportCsv}>Export CSV</Button></div>
           <div className="statsGrid">
             <div className="statCard"><span className="statLabel">Revenue (invoiced)</span><span className="statValue">₹{Number(report.revenue).toLocaleString()}</span></div>
             <div className="statCard"><span className="statLabel">Collected</span><span className="statValue">₹{Number(report.collected).toLocaleString()}</span></div>
@@ -120,6 +136,15 @@ function FinancePage() {
             <div className="statCard"><span className="statLabel">Unpaid invoices</span><span className="statValue outstanding">{report.unpaidInvoices}</span></div>
           </div>
           <p className="muted">Period: {new Date(report.period.from).toLocaleDateString()} — {new Date(report.period.to).toLocaleDateString()}</p>
+          <div className="statsGrid">
+            <div className="statCard"><span className="statLabel">Jobs in period</span><span className="statValue">{analyticsJobs.length}</span></div>
+            <div className="statCard"><span className="statLabel">Active jobs</span><span className="statValue">{analyticsJobs.filter(j => !['COMPLETED','CANCELLED'].includes(j.status)).length}</span></div>
+            <div className="statCard"><span className="statLabel">Technicians active</span><span className="statValue">{new Set(analyticsJobs.map(j => j.assignedTo?.id).filter(Boolean)).size}</span></div>
+            <div className="statCard"><span className="statLabel">Repeat customers</span><span className="statValue">{Object.values(analyticsJobs.reduce((counts: Record<string, number>, job: any) => { const id = job.customer?.id; if (id) counts[id] = (counts[id] ?? 0) + 1; return counts; }, {})).filter((count: any) => count > 1).length}</span></div>
+            <div className="statCard"><span className="statLabel">Average completion</span><span className="statValue">{averageCompletionHours.toFixed(1)}h</span></div>
+            <div className="statCard"><span className="statLabel">Customer retention</span><span className="statValue">{retentionRate.toFixed(1)}%</span></div>
+          </div>
+          <div className="splitLayout"><AnimatedSurface className="panel"><div className="panelHead"><span className="panelTitle">Technician performance</span></div>{technicianPerformance.map(([name, count]) => <div className="jobRow" key={name}><strong>{name}</strong><span>{count} jobs</span></div>)}</AnimatedSurface><AnimatedSurface className="panel"><div className="panelHead"><span className="panelTitle">Service revenue</span></div>{serviceRevenue.map(([name, total]) => <div className="jobRow" key={name}><strong>{name}</strong><span>₹{Number(total).toLocaleString('en-IN')}</span></div>)}</AnimatedSurface></div><AnimatedSurface className="panel"><div className="panelHead"><span className="panelTitle">Daily throughput</span></div>{dailyThroughput.map(([day, count]) => <div className="jobRow" key={day}><strong>{day}</strong><span>{count} jobs</span></div>)}</AnimatedSurface>
         </div>
       )}
 
@@ -137,7 +162,7 @@ function FinancePage() {
                   <td>₹{Number(inv.total).toLocaleString()}</td>
                   <td>₹{Number(inv.paidAmount).toLocaleString()}</td>
                   <td><span className={`badge badge-${inv.status.toLowerCase().replace('_','-')}`}>{inv.status}</span></td>
-                  <td>{new Date(inv.issuedAt).toLocaleDateString()}</td>
+                  <td>{new Date(inv.issuedAt).toLocaleDateString()}</td><td><Button className="btn-ghost btn-sm" onClick={() => downloadReceipt(inv)}>JSON</Button><Button className="btn-ghost btn-sm" onClick={() => printReceipt(inv)}>Print/PDF</Button></td>
                 </tr>
               ))}
             </tbody>

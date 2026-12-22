@@ -9,7 +9,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import {
   listShops, getDepartments, getServices, getMembers,
-  createDepartment, createService, createMember, updatePlatformShop, type Shop,
+  createDepartment, createService, createMember, updateMember, updatePlatformShop, getShifts, createShift, updateShift, deleteShift, clockInShift, clockOutShift, type Shop,
 } from '../api';
 import { isLoggedIn, isPlatformAdmin } from '../auth';
 
@@ -45,6 +45,9 @@ function ShopsPage() {
   const [memUsername, setMemUsername] = useState('');
   const [memPassword, setMemPassword] = useState('');
   const [memRole, setMemRole]         = useState('TECHNICIAN');
+  const [editingMember, setEditingMember] = useState<any>(null);
+  const [editMemberForm, setEditMemberForm] = useState({ displayName: '', email: '', phone: '', password: '' });
+  const [shifts, setShifts] = useState<any[]>([]), [shiftDate, setShiftDate] = useState(new Date().toISOString().slice(0, 10)), [shiftStart, setShiftStart] = useState('09:00'), [shiftEnd, setShiftEnd] = useState('17:00'), [shiftMember, setShiftMember] = useState(''), [shiftNotes, setShiftNotes] = useState(''), [repeatShifts, setRepeatShifts] = useState(false);
   useToastFeedback(error, setError, notice, setNotice, createAction !== null);
 
   useEffect(() => {
@@ -59,7 +62,7 @@ function ShopsPage() {
     if (!shopId) return;
     setShopLoading(true);
     Promise.all([getDepartments(shopId), getServices(shopId), getMembers(shopId)])
-      .then(([d, s, m]) => { setDepartments(d); setServices(s); setMembers(m); })
+      .then(async ([d, s, m]) => { setDepartments(d); setServices(s); setMembers(m); setShiftMember(m.find((member: any) => member.role === 'TECHNICIAN')?.id ?? ''); setShifts(await getShifts(shopId)); })
       .catch(err => setError(err instanceof Error ? err.message : 'Failed to load shop data'))
       .finally(() => setShopLoading(false));
   }, [shopId]);
@@ -187,6 +190,12 @@ function ShopsPage() {
                     </DataTable>
                 )}
               </AnimatedSurface>
+              <AnimatedSurface className="panel">
+                <div className="panelHead"><span className="panelTitle">Technician shifts</span></div>
+                <div className="formGrid"><label>Date<input type="date" value={shiftDate} onChange={e => setShiftDate(e.target.value)} /></label><label>Technician<WorkspaceSelect value={shiftMember} onValueChange={setShiftMember}>{members.filter((m: any) => m.role === 'TECHNICIAN').map((m: any) => <option key={m.id} value={m.id}>{m.user.displayName}</option>)}</WorkspaceSelect></label><label>Start<input type="time" value={shiftStart} onChange={e => setShiftStart(e.target.value)} /></label><label>End<input type="time" value={shiftEnd} onChange={e => setShiftEnd(e.target.value)} /></label></div><label>Shift notes<textarea rows={2} value={shiftNotes} onChange={e => setShiftNotes(e.target.value)} placeholder="Training, leave cover, special duties" /></label>
+                <label><input type="checkbox" checked={repeatShifts} onChange={e => setRepeatShifts(e.target.checked)} /> Repeat weekly for 4 weeks</label><Button className="btn-primary btn-sm" disabled={!shiftMember} onClick={() => run(async () => { for (let week = 0; week < (repeatShifts ? 4 : 1); week++) { const date = new Date(`${shiftDate}T00:00:00`); date.setDate(date.getDate() + week * 7); await createShift(shopId, { membershipId: shiftMember, shiftDate: date.toISOString().slice(0, 10), startTime: shiftStart, endTime: shiftEnd, notes: shiftNotes || undefined }); } setRepeatShifts(false); setShiftNotes(''); setShifts(await getShifts(shopId)); }, repeatShifts ? 'Recurring shifts created' : 'Shift created')}>Add shift</Button>
+                {shifts.map(shift => <div className="jobRow" key={shift.id}><div><strong>{shift.membership?.user?.displayName ?? 'Technician'}</strong><span>{new Date(shift.shiftDate).toLocaleDateString()} · {shift.startTime}–{shift.endTime}{shift.notes ? ` · ${shift.notes}` : ''} · {shift.checkedInAt ? (shift.checkedOutAt ? 'Completed' : 'Clocked in') : 'Not started'}</span></div><Button className="btn-ghost btn-sm" onClick={() => run(async () => { await (shift.checkedInAt && !shift.checkedOutAt ? clockOutShift(shopId, shift.id) : clockInShift(shopId, shift.id)); setShifts(await getShifts(shopId)); }, shift.checkedInAt && !shift.checkedOutAt ? 'Clocked out' : 'Clocked in')}>{shift.checkedInAt && !shift.checkedOutAt ? 'Clock out' : 'Clock in'}</Button><Button className="btn-ghost btn-sm" onClick={() => { const start = window.prompt('Start time', shift.startTime); const end = window.prompt('End time', shift.endTime); if (start && end) void run(async () => { await updateShift(shopId, shift.id, { startTime: start, endTime: end }); setShifts(await getShifts(shopId)); }, 'Shift updated'); }}>Edit</Button><Button className="btn-danger btn-sm" onClick={() => { if (window.confirm('Delete this shift?')) void run(async () => { await deleteShift(shopId, shift.id); setShifts(await getShifts(shopId)); }, 'Shift deleted'); }}>Delete</Button></div>)}
+              </AnimatedSurface>
             </div>
           )}
 
@@ -284,6 +293,13 @@ function ShopsPage() {
                   <AppIcon name="plus" /> Add member
                 </Button>
               </CreateModal>
+              <CreateModal open={Boolean(editingMember)} title="Edit staff profile" error={error} onClose={() => setEditingMember(null)}>
+                <label>Display name<input value={editMemberForm.displayName} onChange={e => setEditMemberForm({ ...editMemberForm, displayName: e.target.value })} /></label>
+                <label>Email<input type="email" value={editMemberForm.email} onChange={e => setEditMemberForm({ ...editMemberForm, email: e.target.value })} /></label>
+                <label>Phone<input value={editMemberForm.phone} onChange={e => setEditMemberForm({ ...editMemberForm, phone: e.target.value })} /></label>
+                <label>New password<input type="password" value={editMemberForm.password} onChange={e => setEditMemberForm({ ...editMemberForm, password: e.target.value })} placeholder="Leave blank to keep current" /></label>
+                <Button className="btn-primary" onClick={() => run(async () => { await updateMember(shopId, editingMember.id, { displayName: editMemberForm.displayName, email: editMemberForm.email || undefined, phone: editMemberForm.phone || undefined, password: editMemberForm.password || undefined }); setMembers(await getMembers(shopId)); setEditingMember(null); }, 'Staff profile updated')}>Save profile</Button>
+              </CreateModal>
 
               <AnimatedSurface className="panel">
                 <div className="panelHead">
@@ -305,8 +321,9 @@ function ShopsPage() {
                           <tr key={m.id}>
                             <td style={{ color: 'var(--text)', fontWeight: 500 }}>{m.user.displayName}</td>
                             <td><code>{m.user.username}</code></td>
-                            <td><span className="badge badge-blue">{m.role}</span></td>
-                            <td><span className={`badge ${m.status === 'ACTIVE' ? 'badge-active' : 'badge-gray'}`}>{m.status}</span></td>
+                            <td><WorkspaceSelect value={m.role} onValueChange={role => run(async () => { await updateMember(shopId, m.id, { role }); setMembers(await getMembers(shopId)); }, 'Staff role updated')}><option value="MANAGER">Manager</option><option value="TECHNICIAN">Technician</option><option value="FRONT_DESK">Front desk</option><option value="FINANCE">Finance</option></WorkspaceSelect></td>
+                            <td><Button className={m.status === 'ACTIVE' ? 'btn-danger btn-sm' : 'btn-primary btn-sm'} onClick={() => run(async () => { await updateMember(shopId, m.id, { status: m.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE' }); setMembers(await getMembers(shopId)); }, m.status === 'ACTIVE' ? 'Staff member suspended' : 'Staff member activated')}>{m.status === 'ACTIVE' ? 'Suspend' : 'Activate'}</Button></td>
+                            <td><Button className="btn-ghost btn-sm" onClick={() => { setEditingMember(m); setEditMemberForm({ displayName: m.user.displayName ?? '', email: m.user.email ?? '', phone: m.user.phone ?? '', password: '' }); }}>Edit profile</Button></td>
                           </tr>
                         ))}
                       </tbody>
