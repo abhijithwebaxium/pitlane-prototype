@@ -1,3 +1,6 @@
+import { AppIcon } from '../AppIcon';
+import { useToastFeedback } from '../toasts';
+import { AnimatedSurface, Button } from '../animated-ui';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { getNotifications, markNotificationRead, markAllRead, deleteNotification, clearNotifications } from '../api';
@@ -14,6 +17,7 @@ function NotificationsPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [unreadOnly, setUnreadOnly] = useState(false);
+  useToastFeedback(error, setError, notice, setNotice);
 
   useEffect(() => {
     if (!isLoggedIn()) { navigate({ to: '/login' }); return; }
@@ -45,18 +49,18 @@ function NotificationsPage() {
 
   return (
     <section className="page">
-      <div className="pageHeader">
+      <AnimatedSurface className="pageHead">
         <div><p className="eyebrow">Notifications</p><h1>Inbox {unreadCount > 0 && <span className="badge badge-orange">{unreadCount} unread</span>}</h1></div>
-        <div className="headerActions">
+        <div className="pageHeadRight">
           <label className="toggle"><input type="checkbox" checked={unreadOnly} onChange={e => setUnreadOnly(e.target.checked)} /> Unread only</label>
-          <button onClick={readAll}>Mark all read</button>
-          <button onClick={clearAll}>Clear all</button>
-          <button onClick={load}>↺</button>
+          <Button onClick={readAll}>Mark all read</Button>
+          <Button onClick={clearAll}>Clear all</Button>
+          <Button onClick={load} aria-label="Refresh"><AppIcon name="refresh-cw" /></Button>
         </div>
-      </div>
-      {error && <p className="error">{error}</p>}
-      {notice && <p className="success">{notice}</p>}
-      {notifications.length === 0 && <div className="panel"><p className="muted empty">{unreadOnly ? 'No unread notifications.' : 'No notifications.'}</p></div>}
+      </AnimatedSurface>
+
+
+      {notifications.length === 0 && <AnimatedSurface className="panel"><p className="muted empty">{unreadOnly ? 'No unread notifications.' : 'No notifications.'}</p></AnimatedSurface>}
       <div className="notificationList">
         {notifications.map(n => (
           <div key={n.id} className={`notificationItem ${!n.isRead ? 'unread' : ''}`}>
@@ -68,7 +72,7 @@ function NotificationsPage() {
                 {n.linkType && <span className="notificationLink">→ {n.linkType}</span>}
               </div>
             </div>
-            <button className="iconBtn" onClick={() => del(n.id)} title="Delete">✕</button>
+            <Button className="iconBtn" onClick={() => del(n.id)} title="Delete"><AppIcon name="x" /></Button>
           </div>
         ))}
       </div>

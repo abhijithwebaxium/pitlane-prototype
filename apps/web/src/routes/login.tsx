@@ -1,4 +1,8 @@
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { AppIcon } from '../AppIcon';
+import { useToastFeedback } from '../toasts';
+import { Button } from '../animated-ui';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { Effect } from '@animate-ui/react/primitives/effects/effect';
 import { useState } from 'react';
 import { login as apiLogin } from '../api';
 import { saveSession, setShopId, setShopName } from '../auth';
@@ -11,6 +15,7 @@ function LoginPage() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  useToastFeedback(error, setError);
 
   const handleLogin = async () => {
     if (!username || !password) {
@@ -47,7 +52,7 @@ function LoginPage() {
     <div className="loginShell">
       {/* ── Left brand panel ── */}
       <div className="loginBrand">
-        <div className="loginBrandTop">
+        <Effect className="loginBrandTop" fade={{ initialOpacity: 0.6 }} slide={{ direction: 'up', offset: 12 }}>
           {/* Logo */}
           <div className="loginLogoRow">
             <div className="logoMark">PL</div>
@@ -67,7 +72,7 @@ function LoginPage() {
             <li>CRM with lead tracking &amp; quotes</li>
             <li>Inventory, procurement &amp; subscriptions</li>
           </ul>
-        </div>
+        </Effect>
 
         <div className="loginBrandBottom">
           <span className="loginCopyright">&copy; 2026 Pitlane</span>
@@ -80,7 +85,7 @@ function LoginPage() {
           <h2>Welcome back</h2>
           <p>Sign in to your shop account</p>
 
-          {error && <div className="loginError">{error}</div>}
+
 
           <div className="loginField">
             <label htmlFor="username">Username</label>
@@ -111,7 +116,7 @@ function LoginPage() {
             />
           </div>
 
-          <button
+          <Button
             className="btn-primary btn-full"
             style={{ marginTop: '8px', padding: '11px 20px', fontSize: '14px' }}
             onClick={handleLogin}
@@ -119,13 +124,14 @@ function LoginPage() {
           >
             {loading ? (
               <>
-                <span className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} />
+                <AppIcon name="loader-circle" size={14} loading />
                 Signing in…
               </>
             ) : (
               'Sign in'
             )}
-          </button>
+          </Button>
+          <Link to="/settings" className="loginSettingsLink">Settings</Link>
         </div>
       </div>
     </div>

@@ -1,3 +1,8 @@
+import { WorkspaceSelect } from '../WorkspaceSelect';
+import { AppIcon } from '../AppIcon';
+import { DataTable, WorkspaceTabs } from '../workspace-ui';
+import { useToastFeedback } from '../toasts';
+import { AnimatedSurface, Button, CreateModal } from '../animated-ui';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { getSubscriptionPlans, createSubscriptionPlan, getSubscriptions, createSubscription, updateSubscription, getCustomers, getVehicles, getServices } from '../api';
@@ -33,6 +38,7 @@ function SubscriptionsPage() {
   const [subPlan, setSubPlan] = useState('');
   const [subStart, setSubStart] = useState('');
   const [subNotes, setSubNotes] = useState('');
+  useToastFeedback(error, setError, notice, setNotice, showPlanForm || showSubForm);
 
   useEffect(() => {
     if (!isLoggedIn()) { navigate({ to: '/login' }); return; }
@@ -40,8 +46,8 @@ function SubscriptionsPage() {
     load();
   }, []);
 
-  const load = async () => {
-    setLoading(true); setError('');
+  const load = async (showLoading = true) => {
+    if (showLoading) setLoading(true); setError('');
     try {
       const [p, s, c, v, sv] = await Promise.all([
         getSubscriptionPlans(shopId),
@@ -56,11 +62,11 @@ function SubscriptionsPage() {
       setVehicles(Array.isArray(v) ? v : []);
       setServices(Array.isArray(sv) ? sv : []);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load'); }
-    finally { setLoading(false); }
+    finally { if (showLoading) setLoading(false); }
   };
 
   const run = async (action: () => Promise<unknown>, message: string) => {
-    try { setError(''); await action(); setNotice(message); await load(); }
+    try { setError(''); await action(); setNotice(message); await load(false); }
     catch (err) { setError(err instanceof Error ? err.message : 'Action failed'); }
   };
 
@@ -78,22 +84,19 @@ function SubscriptionsPage() {
 
   return (
     <section className="page">
-      <div className="pageHeader">
+      <AnimatedSurface className="pageHead">
         <div><p className="eyebrow">Subscriptions</p><h1>Customer Subscriptions</h1></div>
-        <div className="tabs">
-          <button className={tab === 'subscriptions' ? 'tabActive' : ''} onClick={() => setTab('subscriptions')}>Subscriptions ({subs.length})</button>
-          <button className={tab === 'plans' ? 'tabActive' : ''} onClick={() => setTab('plans')}>Plans ({plans.length})</button>
-          <button onClick={load}>↺</button>
-        </div>
-      </div>
-      {error && <p className="error">{error}</p>}
-      {notice && <p className="success">{notice}</p>}
+
+      </AnimatedSurface>
+      <WorkspaceTabs label="Subscription views" value={tab} onChange={setTab}
+        items={[{ value: 'subscriptions', label: 'Subscriptions (' + subs.length + ')' }, { value: 'plans', label: 'Plans (' + plans.length + ')' }]}>
+
+
+
 
       {tab === 'plans' && <>
-        <div className="filterRow"><button className="primary" onClick={() => setShowPlanForm(v => !v)}>+ New plan</button></div>
-        {showPlanForm && (
-          <div className="panel formCard">
-            <h3>New subscription plan</h3>
+        <div className="filterRow"><Button className="btn-primary" onClick={() => { setError(''); setShowPlanForm(true); }}><AppIcon name="plus" /> New plan</Button></div>
+        <CreateModal open={showPlanForm} title="New subscription plan" error={error} onClose={() => setShowPlanForm(false)}>
             <div className="formGrid">
               <label>Name<input value={planName} onChange={e => setPlanName(e.target.value)} /></label>
               <label>Price (₹)<input type="number" value={planPrice} onChange={e => setPlanPrice(e.target.value)} /></label>
@@ -106,12 +109,11 @@ function SubscriptionsPage() {
               </select>
             </label>
             <div className="formActions">
-              <button className="primary" onClick={handleCreatePlan}>Create plan</button>
-              <button onClick={() => setShowPlanForm(false)}>Cancel</button>
+              <Button className="btn-primary" onClick={handleCreatePlan}>Create plan</Button>
+              <Button onClick={() => setShowPlanForm(false)}>Cancel</Button>
             </div>
-          </div>
-        )}
-        {plans.length === 0 && <div className="panel"><p className="muted empty">No subscription plans yet.</p></div>}
+          </CreateModal>
+        {plans.length === 0 && <AnimatedSurface className="panel"><p className="muted empty">No subscription plans yet.</p></AnimatedSurface>}
         <div className="cardList">
           {plans.map(p => (
             <div key={p.id} className="card">
@@ -125,34 +127,31 @@ function SubscriptionsPage() {
       </>}
 
       {tab === 'subscriptions' && <>
-        <div className="filterRow"><button className="primary" onClick={() => setShowSubForm(v => !v)}>+ New subscription</button></div>
-        {showSubForm && (
-          <div className="panel formCard">
-            <h3>New customer subscription</h3>
+        <div className="filterRow"><Button className="btn-primary" onClick={() => { setError(''); setShowSubForm(true); }}><AppIcon name="plus" /> New subscription</Button></div>
+        <CreateModal open={showSubForm} title="New customer subscription" error={error} onClose={() => setShowSubForm(false)}>
             <div className="formGrid">
-              <label>Customer<select value={subCustomer} onChange={e => setSubCustomer(e.target.value)}>
+              <label>Customer<WorkspaceSelect value={subCustomer} onValueChange={value => setSubCustomer(value)}>
                 <option value="">Select customer</option>
                 {customers.map((c: any) => <option key={c.id} value={c.id}>{c.name} · {c.phone}</option>)}
-              </select></label>
-              <label>Vehicle (optional)<select value={subVehicle} onChange={e => setSubVehicle(e.target.value)}>
+              </WorkspaceSelect></label>
+              <label>Vehicle (optional)<WorkspaceSelect value={subVehicle} onValueChange={value => setSubVehicle(value)}>
                 <option value="">No vehicle</option>
                 {vehicles.filter((v: any) => !subCustomer || v.customer?.id === subCustomer || (v as any).customerId === subCustomer).map((v: any) => <option key={v.id} value={v.id}>{v.registrationNumber}</option>)}
-              </select></label>
-              <label>Plan<select value={subPlan} onChange={e => setSubPlan(e.target.value)}>
+              </WorkspaceSelect></label>
+              <label>Plan<WorkspaceSelect value={subPlan} onValueChange={value => setSubPlan(value)}>
                 <option value="">Select plan</option>
                 {plans.map((p: any) => <option key={p.id} value={p.id}>{p.name} · ₹{Number(p.price).toLocaleString()}</option>)}
-              </select></label>
+              </WorkspaceSelect></label>
               <label>Start date<input type="date" value={subStart} onChange={e => setSubStart(e.target.value)} /></label>
             </div>
             <label>Notes<textarea value={subNotes} onChange={e => setSubNotes(e.target.value)} rows={2} /></label>
             <div className="formActions">
-              <button className="primary" onClick={handleCreateSub}>Create subscription</button>
-              <button onClick={() => setShowSubForm(false)}>Cancel</button>
+              <Button className="btn-primary" onClick={handleCreateSub}>Create subscription</Button>
+              <Button onClick={() => setShowSubForm(false)}>Cancel</Button>
             </div>
-          </div>
-        )}
-        {subs.length === 0 && <div className="panel"><p className="muted empty">No customer subscriptions yet.</p></div>}
-        <table className="dataTable">
+          </CreateModal>
+        {subs.length === 0 && <AnimatedSurface className="panel"><p className="muted empty">No customer subscriptions yet.</p></AnimatedSurface>}
+        <DataTable>
           <thead><tr><th>Customer</th><th>Vehicle</th><th>Plan</th><th>Status</th><th>Start</th><th>End</th><th></th></tr></thead>
           <tbody>
             {subs.map((s: any) => (
@@ -164,13 +163,14 @@ function SubscriptionsPage() {
                 <td>{new Date(s.startDate).toLocaleDateString()}</td>
                 <td>{new Date(s.endDate).toLocaleDateString()}</td>
                 <td>
-                  {s.status === 'ACTIVE' && <button onClick={() => run(() => updateSubscription(shopId, s.id, { status: 'CANCELLED' }), 'Cancelled')}>Cancel</button>}
+                  {s.status === 'ACTIVE' && <Button onClick={() => run(() => updateSubscription(shopId, s.id, { status: 'CANCELLED' }), 'Cancelled')}>Cancel</Button>}
                 </td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </DataTable>
       </>}
+      </WorkspaceTabs>
     </section>
   );
 }

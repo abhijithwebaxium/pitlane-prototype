@@ -43,7 +43,7 @@ export const changePassword = (currentPassword: string, newPassword: string) =>
   request('/api/v1/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
 
 // ── Platform ───────────────────────────────────────────────────────────────────
-export type Shop = { id: string; name: string; slug: string; status: string; _count?: { memberships: number; customers: number; jobs: number } };
+export type Shop = { id: string; name: string; slug: string; status: string; category?: string | null; _count?: { memberships: number; customers: number; jobs: number } };
 export const listShops = () => request<Shop[]>('/api/v1/platform/shops');
 export const getShop = (shopId: string) => request<Shop & { memberships: any[] }>(`/api/v1/platform/shops/${shopId}`);
 export const createShop = (input: { name: string; slug: string; ownerUsername: string; ownerPassword: string; ownerDisplayName: string; category?: string }) =>

@@ -1,0 +1,18 @@
+@import 'tailwindcss';
+@import 'uniwind';
+@source './ui';
+@source '../App.tsx';
+
+@theme {
+  --color-foreground: #f4f7ef;
+  --color-muted-foreground: #aebbac;
+  --color-primary: #d4fa87;
+  --color-primary-foreground: #172015;
+  --color-badge-foreground: #dcff91;
+  --color-secondary: #242c23;
+  --color-card: #242c23;
+  --color-input: #242c23;
+  --color-border: #313a2f;
+  --color-ring: #d4fa87;
+  --color-warning: #ffbf80;
+}

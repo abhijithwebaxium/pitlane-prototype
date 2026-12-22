@@ -1,3 +1,8 @@
+import { WorkspaceSelect } from '../WorkspaceSelect';
+import { AppIcon } from '../AppIcon';
+import { DataTable, SearchField, WorkspaceTabs } from '../workspace-ui';
+import { useToastFeedback } from '../toasts';
+import { AnimatedSurface, Button, CreateModal } from '../animated-ui';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { getProducts, createProduct, addStockMovement, getInventoryAlerts, updateProduct } from '../api';
@@ -32,6 +37,7 @@ function InventoryPage() {
   const [mvQty, setMvQty] = useState('');
   const [mvNote, setMvNote] = useState('');
   const [mvBatch, setMvBatch] = useState('');
+  useToastFeedback(error, setError, notice, setNotice, showCreate || showMovement);
 
   useEffect(() => {
     if (!isLoggedIn()) { navigate({ to: '/login' }); return; }
@@ -39,8 +45,8 @@ function InventoryPage() {
     load();
   }, [query]);
 
-  const load = async () => {
-    setLoading(true); setError('');
+  const load = async (showLoading = true) => {
+    if (showLoading) setLoading(true); setError('');
     try {
       const [p, a] = await Promise.all([
         getProducts(shopId, query ? { query } : {}),
@@ -48,11 +54,11 @@ function InventoryPage() {
       ]);
       setProducts(p.data); setAlerts(a);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load'); }
-    finally { setLoading(false); }
+    finally { if (showLoading) setLoading(false); }
   };
 
   const run = async (action: () => Promise<unknown>, message: string) => {
-    try { setError(''); await action(); setNotice(message); await load(); }
+    try { setError(''); await action(); setNotice(message); await load(false); }
     catch (err) { setError(err instanceof Error ? err.message : 'Action failed'); }
   };
 
@@ -73,26 +79,23 @@ function InventoryPage() {
 
   return (
     <section className="page">
-      <div className="pageHeader">
+      <AnimatedSurface className="pageHead">
         <div><p className="eyebrow">Inventory</p><h1>Products & Stock</h1></div>
-        <div className="tabs">
-          <button className={tab === 'products' ? 'tabActive' : ''} onClick={() => setTab('products')}>Products ({products.length})</button>
-          <button className={tab === 'alerts' ? 'tabActive' : ''} onClick={() => setTab('alerts')}>Low stock {alerts?.count > 0 ? `(⚠ ${alerts.count})` : ''}</button>
-          <button onClick={load}>↺</button>
-        </div>
-      </div>
-      {error && <p className="error">{error}</p>}
-      {notice && <p className="success">{notice}</p>}
+
+      </AnimatedSurface>
+      <WorkspaceTabs label="Inventory views" value={tab} onChange={setTab} actions={<Button className="btn-ghost btn-sm" onClick={() => void load()}>Refresh</Button>}
+        items={[{ value: 'products', label: 'Products (' + products.length + ')' }, { value: 'alerts', label: alerts?.count > 0 ? 'Low stock (' + alerts.count + ')' : 'Low stock' }]}>
+
+
+
 
       {tab === 'products' && <>
         <div className="filterRow">
-          <input placeholder="Search products…" value={query} onChange={e => setQuery(e.target.value)} />
-          <button className="primary" onClick={() => setShowCreate(v => !v)}>+ Add product</button>
+          <SearchField aria-label="Search products" placeholder="Search products…" value={query} onChange={e => setQuery(e.target.value)} />
+          <Button className="btn-primary" onClick={() => { setError(''); setShowCreate(true); }}><AppIcon name="plus" /> Add product</Button>
         </div>
 
-        {showCreate && (
-          <div className="panel formCard">
-            <h3>New product</h3>
+        <CreateModal open={showCreate} title="New product" error={error} onClose={() => setShowCreate(false)}>
             <div className="formGrid">
               <label>Name<input value={pName} onChange={e => setPName(e.target.value)} /></label>
               <label>SKU<input value={pSku} onChange={e => setPSku(e.target.value)} placeholder="Optional" /></label>
@@ -102,11 +105,10 @@ function InventoryPage() {
               <label>Opening stock<input type="number" value={pInitStock} onChange={e => setPInitStock(e.target.value)} /></label>
             </div>
             <div className="formActions">
-              <button className="primary" onClick={handleCreate}>Create product</button>
-              <button onClick={() => setShowCreate(false)}>Cancel</button>
+              <Button className="btn-primary" onClick={handleCreate}>Create product</Button>
+              <Button onClick={() => setShowCreate(false)}>Cancel</Button>
             </div>
-          </div>
-        )}
+          </CreateModal>
 
         <div className="splitLayout">
           <div className="listPane">
@@ -127,7 +129,7 @@ function InventoryPage() {
           </div>
 
           {selectedProduct && (
-            <div className="detailPane">
+            <AnimatedSurface className="detailPane">
               <h2>{selectedProduct.name}</h2>
               <div className="statsGrid compact">
                 <div className="statCard"><span className="statLabel">Current stock</span><span className={`statValue ${Number(selectedProduct.currentStock) <= Number(selectedProduct.minStock) ? 'outstanding' : ''}`}>{Number(selectedProduct.currentStock)} {selectedProduct.unit}</span></div>
@@ -136,38 +138,36 @@ function InventoryPage() {
               {selectedProduct.sku && <p><strong>SKU:</strong> {selectedProduct.sku}</p>}
               {selectedProduct.category && <p><strong>Category:</strong> {selectedProduct.category}</p>}
               <div className="detailActions">
-                <button className="primary" onClick={() => setShowMovement(v => !v)}>Record movement</button>
-                <button onClick={() => updateProduct(shopId, selectedProduct.id, { isActive: false }).then(load)}>Deactivate</button>
+                <Button className="btn-primary" onClick={() => { setError(''); setShowMovement(true); }}>Record movement</Button>
+                <Button onClick={() => updateProduct(shopId, selectedProduct.id, { isActive: false }).then(() => load())}>Deactivate</Button>
               </div>
-              {showMovement && (
-                <div className="formCard">
+              <CreateModal open={showMovement} title="Record stock movement" error={error} onClose={() => setShowMovement(false)}>
                   <div className="formGrid">
-                    <label>Type<select value={mvType} onChange={e => setMvType(e.target.value)}>
+                    <label>Type<WorkspaceSelect value={mvType} onValueChange={value => setMvType(value)}>
                       {['IN','OUT','ADJUSTMENT','DAMAGE','RETURN'].map(t => <option key={t} value={t}>{t}</option>)}
-                    </select></label>
+                    </WorkspaceSelect></label>
                     <label>Quantity<input type="number" value={mvQty} onChange={e => setMvQty(e.target.value)} /></label>
                     <label>Batch #<input value={mvBatch} onChange={e => setMvBatch(e.target.value)} placeholder="Optional" /></label>
                     <label>Note<input value={mvNote} onChange={e => setMvNote(e.target.value)} /></label>
                   </div>
                   <div className="formActions">
-                    <button className="primary" onClick={() => handleMovement(selectedProduct.id)} disabled={!mvQty}>Record</button>
-                    <button onClick={() => setShowMovement(false)}>Cancel</button>
+                    <Button className="btn-primary" onClick={() => handleMovement(selectedProduct.id)} disabled={!mvQty}>Record</Button>
+                    <Button onClick={() => setShowMovement(false)}>Cancel</Button>
                   </div>
-                </div>
-              )}
-            </div>
+                </CreateModal>
+            </AnimatedSurface>
           )}
         </div>
       </>}
 
       {tab === 'alerts' && (
-        <div className="panel">
+        <AnimatedSurface className="panel">
           {alerts?.count === 0 ? (
             <p className="muted empty">No low-stock alerts. All products are adequately stocked.</p>
           ) : (
             <>
-              <p className="alertBanner">⚠ {alerts?.count} product(s) are at or below minimum stock level</p>
-              <table className="dataTable">
+              <p className="alertBanner"><AppIcon name="circle-alert" /> {alerts?.count} product(s) are at or below minimum stock level</p>
+              <DataTable>
                 <thead><tr><th>Product</th><th>Current stock</th><th>Min stock</th><th>Unit</th><th>Category</th></tr></thead>
                 <tbody>
                   {alerts?.products.map((p: any) => (
@@ -180,11 +180,12 @@ function InventoryPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             </>
           )}
-        </div>
+        </AnimatedSurface>
       )}
+      </WorkspaceTabs>
     </section>
   );
 }

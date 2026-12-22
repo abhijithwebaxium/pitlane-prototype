@@ -17,15 +17,30 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
     }
   }
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body?.error?.message ?? `Request failed (${response.status})`);
+  if (!response.ok) throw new Error(body?.error?.message ?? body?.message ?? `Request failed (${response.status})`);
   return body as T;
 }
 
+async function accountRequest<T>(path: string, action: string, init: RequestInit = {}, token?: string): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    return await request<T>(path, { ...init, signal: controller.signal }, token);
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error(`${action} timed out. Try again.`);
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function login(username: string, password: string): Promise<Session> {
-  const session = await request<Session>('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) });
+  const { membership, ...session } = await accountRequest<Omit<Session, 'membership'> & {
+    membership: { role: string; shop: { id: string } } | null;
+  }>('/api/v1/auth/login', 'Sign-in request', { method: 'POST', body: JSON.stringify({ username, password }) });
   await AsyncStorage.setItem(tokenKey, session.accessToken);
   if (session.refreshToken) await AsyncStorage.setItem(refreshKey, session.refreshToken);
-  return session;
+  return { ...session, membership: membership ? { shopId: membership.shop.id, role: membership.role } : undefined };
 }
 
 export async function getStoredToken() { return AsyncStorage.getItem(tokenKey); }
@@ -34,7 +49,7 @@ export async function logout() {
   if (refreshToken) { try { await request('/api/v1/auth/logout', { method: 'POST', body: JSON.stringify({ refreshToken }) }); } catch { /* local logout still succeeds */ } }
   await AsyncStorage.multiRemove([tokenKey, refreshKey]);
 }
-export async function getMe(token: string) { return request<Session['user'] & { memberships: Session['membership'][] }>('/api/v1/auth/me', {}, token); }
+export async function getMe(token: string) { return accountRequest<Session['user'] & { memberships: Session['membership'][] }>('/api/v1/auth/me', 'Saved account check', {}, token); }
 export type ShopMember = { id: string; role: string; user: { id: string; username: string; displayName: string; status: string } };
 export type ShopService = { id: string; name: string; description?: string; department: { id: string; name: string; code: string } };
 export async function getMembers(shopId: string, token: string) { return request<ShopMember[]>(`/api/v1/shops/${shopId}/members`, {}, token); }

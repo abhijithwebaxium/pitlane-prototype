@@ -1,12 +1,13 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
-import { Alert, BackHandler, Image, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, BackHandler, Image, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { assignRemoteJob, confirmJobPhoto, createCustomer, createJobInvoice, createRemoteJob, createVehicle, findCustomers, getJobInvoice, getJobs, getMembers, getMe, getServices, getStoredToken, login, logout, presignJobPhoto, recordJobPayment, transitionRemoteJob, uploadPhotoWithProgress } from './api';
+import { assignRemoteJob, confirmJobPhoto, createCustomer, createJobInvoice, createRemoteJob, createVehicle, findCustomers, getJobInvoice, getJobs, getMembers, getMe, getServices, getStoredToken, login, presignJobPhoto, recordJobPayment, transitionRemoteJob, uploadPhotoWithProgress } from './api';
 import type { RemoteJob } from './api';
 import type { Session, ShopMember, ShopService } from './api';
 import { advance, normalizePlate, owner, tasks } from './workflow';
 import type { Department, Job, Role } from './workflow';
+import { Badge, Button, Card, Input, Text } from './mobile/ui/primitives';
 
 const roleFor = (role?: string): Role => role === 'TECHNICIAN' ? 'Technician' : role === 'FINANCE' ? 'Finance' : role === 'SHOP_OWNER' ? 'Owner' : 'Manager';
 // Replace or extend this roster when the centre's technician team is configured.
@@ -18,36 +19,48 @@ const workOptions: Record<Department, string[]> = {
 };
 const rupees = (amount: number) => '₹' + amount.toLocaleString('en-IN');
 
-function Button({ label, onPress, primary = false }: { label: string; onPress: () => void; primary?: boolean }) {
-  return <Pressable accessibilityRole="button" onPress={onPress} style={[styles.button, primary && styles.primary]}>
-    <Text style={[styles.buttonText, primary && styles.primaryText]}>{label}</Text>
-  </Pressable>;
+function ActionButton({ label, onPress, primary = false }: { label: string; onPress: () => void; primary?: boolean }) {
+  return <Button variant={primary ? 'primary' : 'secondary'} onPress={onPress}>
+    <Text>{label}</Text>
+  </Button>;
 }
 
 function Field({ label, value, onChangeText, numeric = false }: {
   label: string; value: string; onChangeText: (text: string) => void; numeric?: boolean;
 }) {
   return <View style={styles.field}><Text style={styles.body}>{label}</Text>
-    <TextInput accessibilityLabel={label} value={value} onChangeText={onChangeText}
-      keyboardType={numeric ? 'number-pad' : 'default'} style={styles.input} />
+    <Input accessibilityLabel={label} value={value} onChangeText={onChangeText}
+      keyboardType={numeric ? 'number-pad' : 'default'} />
   </View>;
 }
 
-function Login({ onSignedIn }: { onSignedIn: () => void }) {
+async function loadSession(accessToken: string): Promise<Session> {
+  const { id, username, displayName, memberships } = await getMe(accessToken);
+  return { accessToken, user: { id, username, displayName }, membership: memberships?.[0] };
+}
+
+function Login({ onSignedIn, startupError }: { onSignedIn: (session: Session) => void; startupError: string }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(startupError);
   const submit = async () => {
+    if (busy) return;
     if (!username.trim() || !password) { setError('Enter your username and password.'); return; }
     setBusy(true); setError('');
-    try { await login(username.trim(), password); onSignedIn(); } catch (err) { setError(err instanceof Error ? err.message : 'Could not sign in.'); } finally { setBusy(false); }
+    try {
+      onSignedIn(await login(username.trim(), password));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not sign in.');
+    } finally {
+      setBusy(false);
+    }
   };
   return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.loginContent}>
     <Text style={styles.brand}>PITLANE</Text><Text style={styles.title}>Sign in</Text><Text style={styles.muted}>Use your shop account to access today’s work.</Text>
     <Field label="Username" value={username} onChangeText={setUsername} />
-    <View style={styles.field}><Text style={styles.body}>Password</Text><TextInput accessibilityLabel="Password" secureTextEntry value={password} onChangeText={setPassword} style={styles.input} /></View>
-    {!!error && <Text style={styles.warning}>{error}</Text>}<Button primary label={busy ? 'Signing in…' : 'Sign in'} onPress={submit} />
+    <View style={styles.field}><Text style={styles.body}>Password</Text><Input accessibilityLabel="Password" secureTextEntry value={password} onChangeText={setPassword} /></View>
+    {!!error && <Text style={styles.warning}>{error}</Text>}<ActionButton primary label={busy ? 'Signing in…' : 'Sign in'} onPress={submit} />
   </ScrollView></SafeAreaView>;
 }
 
@@ -218,11 +231,11 @@ function Workshop({ session }: { session: Session }) {
     if (owner[updated.stage] !== role) leaveJob();
   };
   const rows = (items: Job[]) => items.length ? items.map(item =>
-    <Pressable key={item.id} accessibilityRole="button" onPress={() => openJob(item)} style={styles.row}>
+    <Button variant="custom" key={item.id} accessibilityRole="button" onPress={() => openJob(item)} style={styles.row}>
       <View style={styles.rowText}><Text style={styles.name}>{item.vehicle}</Text>
         <Text style={styles.muted}>{item.plate} · PL-{item.id}</Text></View>
-      <Text style={styles.badge}>{item.stage}</Text>
-    </Pressable>
+      <Badge>{item.stage}</Badge>
+    </Button>
   ) : <Text style={styles.muted}>No jobs in this section.</Text>;
   const actionLabels: Partial<Record<Job['stage'], string>> = {
     'Quality check': 'Accept vehicle after QC', Invoice: 'Issue invoice', Payment: 'Record payment', Delivery: 'Confirm customer handover',
@@ -231,8 +244,8 @@ function Workshop({ session }: { session: Session }) {
   return <SafeAreaView style={styles.safe}>
     <StatusBar barStyle="light-content" />
     <View style={styles.header}><View><Text style={styles.brand}>PITLANE</Text><Text style={styles.muted}>Surface Works · Kochi</Text></View>
-      <View style={styles.identity}><Text style={styles.badge}>{session.user.displayName} · {role}</Text>
-        {role !== 'Technician' && role !== 'Finance' && <Button label={department} onPress={() => {
+      <View style={styles.identity}><Badge>{session.user.displayName} · {role}</Badge>
+        {role !== 'Technician' && role !== 'Finance' && <ActionButton label={department} onPress={() => {
           setDepartment(current => current === 'Detailing Centre' ? 'Car Wash' : 'Detailing Centre'); leaveJob();
         }} />}
       </View>
@@ -240,16 +253,16 @@ function Workshop({ session }: { session: Session }) {
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {remoteConfigError && <Text style={styles.warning}>Could not load the shop configuration. Refresh and try again.</Text>}
       {intake ? <>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back to jobs" onPress={leaveJob} style={styles.backButton}>
+          <Button variant="custom" accessibilityRole="button" accessibilityLabel="Back to jobs" onPress={leaveJob} style={styles.backButton}>
             <Text style={styles.backButtonText}>‹</Text><Text style={styles.backButtonLabel}>Jobs</Text>
-          </Pressable>
+          </Button>
           <Text style={styles.title}>Vehicle check-in</Text>
           <Text style={styles.muted}>Add the vehicle and what the customer wants done.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={vehiclePhoto ? 'Retake vehicle photo' : 'Take vehicle photo'} onPress={takeVehiclePhoto} style={styles.photoCard}>
+          <Button variant="custom" accessibilityRole="button" accessibilityLabel={vehiclePhoto ? 'Retake vehicle photo' : 'Take vehicle photo'} onPress={takeVehiclePhoto} style={styles.photoCard}>
             {vehiclePhoto ? <Image source={{ uri: vehiclePhoto }} style={styles.photoPreview} /> : <View style={styles.cameraCircle}><Text style={styles.cameraIcon}>📷</Text></View>}
             <View style={styles.photoCopy}><Text style={styles.photoTitle}>{vehiclePhoto ? 'Vehicle photo added' : 'Add vehicle photo'}</Text><Text style={styles.muted}>{photoProgress > 0 && photoProgress < 1 ? `Uploading ${Math.round(photoProgress * 100)}%` : vehiclePhoto ? 'Tap to retake' : 'Optional · helps identify the vehicle'}</Text></View>
             <Text style={styles.photoAction}>{vehiclePhoto ? 'Retake' : 'Camera'}</Text>
-          </Pressable>
+          </Button>
           <Field label="Vehicle" value={draft.vehicle} onChangeText={vehicle => setDraft({ ...draft, vehicle })} />
           <Field label="Registration number" value={draft.plate} onChangeText={plate => setDraft({ ...draft, plate })} />
           <Field label="Make" value={draft.make} onChangeText={make => setDraft({ ...draft, make })} />
@@ -260,15 +273,15 @@ function Workshop({ session }: { session: Session }) {
             <View style={styles.workHeader}><Text style={styles.body}>Services requested</Text><Text style={styles.muted}>Select all that apply</Text></View>
             <View style={styles.workGrid}>{(activeWorkOptions.length ? activeWorkOptions : workOptions[department]).map(work => {
               const selectedWork = selectedWorks.includes(work);
-              return <Pressable key={work} accessibilityRole="checkbox" accessibilityState={{ checked: selectedWork }} onPress={() => setSelectedWorks(current => selectedWork ? current.filter(item => item !== work) : [...current, work])} style={[styles.workOption, selectedWork && styles.workOptionSelected]}>
+              return <Button variant="custom" key={work} accessibilityRole="checkbox" accessibilityState={{ checked: selectedWork }} onPress={() => setSelectedWorks(current => selectedWork ? current.filter(item => item !== work) : [...current, work])} style={[styles.workOption, selectedWork && styles.workOptionSelected]}>
                 <Text style={[styles.workCheck, selectedWork && styles.workCheckSelected]}>{selectedWork ? '✓' : '+'}</Text>
                 <Text style={[styles.workText, selectedWork && styles.workTextSelected]}>{work}</Text>
-              </Pressable>;
+              </Button>;
             })}</View>
           </View>
-          <Button primary label="Check in vehicle" onPress={createJob} />
+          <ActionButton primary label="Check in vehicle" onPress={createJob} />
         </> : job ? <>
-          <Button label={tab === 'Register' ? 'Back to register' : 'Back to jobs'} onPress={leaveJob} />
+          <ActionButton label={tab === 'Register' ? 'Back to register' : 'Back to jobs'} onPress={leaveJob} />
           <Text style={styles.title}>{job.vehicle}</Text>
           <Text style={styles.muted}>PL-{job.id} · {job.plate} · {job.stage}</Text>
           <Text style={styles.heading}>Requested work</Text><Text style={styles.body}>{job.scope}</Text>
@@ -276,36 +289,36 @@ function Workshop({ session }: { session: Session }) {
           {job.technician && <Text style={styles.muted}>Technician · {job.technician}</Text>}
           {owner[job.stage] === role && job.stage === 'Estimate' && <>
             <Field label="Approved estimate in rupees" numeric value={estimate} onChangeText={setEstimate} />
-            <Button primary label="Record customer approval" onPress={() => update({ estimate: Number(estimate) })} />
+            <ActionButton primary label="Record customer approval" onPress={() => update({ estimate: Number(estimate) })} />
           </>}
           {owner[job.stage] === role && job.stage === 'Assign' && <>
             <Text style={styles.heading}>Assign technician</Text>
             <Text style={styles.muted}>Choose who will handle this vehicle.</Text>
             <View style={styles.technicianList}>{(configuredTechnicians.length ? configuredTechnicians : technicians).map(technician =>
-              <Pressable key={technician} accessibilityRole="radio" accessibilityState={{ selected: selectedTechnician === technician }} onPress={() => setSelectedTechnician(technician)} style={[styles.technicianOption, selectedTechnician === technician && styles.technicianOptionSelected]}>
+              <Button variant="custom" key={technician} accessibilityRole="radio" accessibilityState={{ selected: selectedTechnician === technician }} onPress={() => setSelectedTechnician(technician)} style={[styles.technicianOption, selectedTechnician === technician && styles.technicianOptionSelected]}>
                 <Text style={[styles.technicianText, selectedTechnician === technician && styles.technicianTextSelected]}>{technician}</Text>
-              </Pressable>
+              </Button>
             )}</View>
-            <Button primary label={selectedTechnician ? `Assign to ${selectedTechnician}` : 'Select a technician'} onPress={() => update({ technician: selectedTechnician })} />
+            <ActionButton primary label={selectedTechnician ? `Assign to ${selectedTechnician}` : 'Select a technician'} onPress={() => update({ technician: selectedTechnician })} />
           </>}
           {role === 'Technician' && <>
             <Text style={styles.heading}>Workshop checklist</Text>
             {tasks(job).map((task, index) => <View key={task} style={styles.row}>
               <Text style={[styles.body, styles.rowText]}>{task}</Text>
               {job.stage === 'In workshop' && index === job.done
-                ? <Button label={index === tasks(job).length - 1 ? 'Hand off' : 'Mark done'} primary onPress={() => update()} />
+                ? <ActionButton label={index === tasks(job).length - 1 ? 'Hand off' : 'Mark done'} primary onPress={() => update()} />
                 : <Text style={styles.muted}>{index < job.done ? 'Done' : 'Pending'}</Text>}
             </View>)}
           </>}
           {owner[job.stage] === role && actionLabels[job.stage] &&
-            <Button primary label={actionLabels[job.stage]!} onPress={() => update()} />}
+            <ActionButton primary label={actionLabels[job.stage]!} onPress={() => update()} />}
         </> : <>
           <Text style={styles.title}>{tab === 'Register' ? 'Register' : role === 'Technician' ? 'My queue' : role === 'Finance' ? 'Collections' : 'Jobs'}</Text>
           <Text style={styles.muted}>Surface Works · {department}</Text>
           {tab === 'Register' ? rows(visible) : <>
             {role !== 'Technician' && role !== 'Finance' && <View style={styles.metrics}>
               {([['Ongoing', active.length], ['Completed', visible.length - active.length], ['Total', visible.length]] as const).map(([label, value]) =>
-                <View key={label} style={styles.metric}><Text style={styles.muted}>{label}</Text><Text style={styles.name}>{value}</Text></View>)}
+                <Card key={label} className="flex-1 gap-[5px]"><Text style={styles.muted}>{label}</Text><Text style={styles.name}>{value}</Text></Card>)}
             </View>}
             {role !== 'Owner' && <><Text style={styles.heading}>Needs your action</Text>{rows(mine)}</>}
             {role !== 'Finance' && <><Text style={styles.heading}>Workshop progress · {progress.length}</Text>{rows(progress)}</>}
@@ -313,21 +326,21 @@ function Workshop({ session }: { session: Session }) {
         </>}
     </ScrollView>
     {role === 'Manager' && tab === 'Jobs' && !intake && !job &&
-      <Pressable
+      <Button variant="custom"
         accessibilityRole="button"
         accessibilityLabel="Start vehicle check-in"
         onPress={() => { setDraft(empty); setSelectedWorks([]); setIntake(true); }}
         style={styles.fab}
       >
         <Text style={styles.fabText}>+</Text>
-      </Pressable>}
+      </Button>}
     <View style={styles.navIsland}>
-      <Pressable accessibilityRole="button" onPress={() => { leaveJob(); setTab('Jobs'); }} style={[styles.navButton, tab === 'Jobs' && styles.navButtonActive]}>
+      <Button variant="custom" accessibilityRole="button" onPress={() => { leaveJob(); setTab('Jobs'); }} style={[styles.navButton, tab === 'Jobs' && styles.navButtonActive]}>
         <Text style={[styles.navText, tab === 'Jobs' && styles.navTextActive]}>{role === 'Technician' ? 'My queue' : 'Jobs'}</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" onPress={() => { leaveJob(); setTab('Register'); }} style={[styles.navButton, tab === 'Register' && styles.navButtonActive]}>
+      </Button>
+      <Button variant="custom" accessibilityRole="button" onPress={() => { leaveJob(); setTab('Register'); }} style={[styles.navButton, tab === 'Register' && styles.navButtonActive]}>
         <Text style={[styles.navText, tab === 'Register' && styles.navTextActive]}>Register</Text>
-      </Pressable>
+      </Button>
     </View>
   </SafeAreaView>;
 }
@@ -335,9 +348,23 @@ function Workshop({ session }: { session: Session }) {
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
-  useEffect(() => { getStoredToken().then(async token => { if (!token) return; try { const user = await getMe(token); const membership = user.memberships?.[0]; setSession({ accessToken: token, user: { id: user.id, username: user.username, displayName: user.displayName }, membership }); } catch { await logout(); } finally { setLoading(false); } }); }, []);
+  const [startupError, setStartupError] = useState('');
+  useEffect(() => {
+    async function restoreSession() {
+      try {
+        const token = await getStoredToken();
+        if (token) setSession(await loadSession(token));
+      } catch (error) {
+        setStartupError(error instanceof Error ? error.message : 'Could not restore your account.');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    void restoreSession();
+  }, []);
   if (loading) return <SafeAreaProvider><SafeAreaView style={styles.safe}><Text style={styles.body}>Loading account…</Text></SafeAreaView></SafeAreaProvider>;
-  return <SafeAreaProvider>{session ? <Workshop session={session} /> : <Login onSignedIn={async () => { const token = await getStoredToken(); if (!token) return; const user = await getMe(token); setSession({ accessToken: token, user: { id: user.id, username: user.username, displayName: user.displayName }, membership: user.memberships?.[0] }); }} />}</SafeAreaProvider>;
+  return <SafeAreaProvider>{session ? <Workshop session={session} /> : <Login onSignedIn={setSession} startupError={startupError} />}</SafeAreaProvider>;
 }
 
 const styles = StyleSheet.create({
@@ -352,16 +379,10 @@ const styles = StyleSheet.create({
   body: { color: '#f4f7ef', fontSize: 15 },
   muted: { color: '#aebbac', fontSize: 13 },
   warning: { color: '#ffbf80' },
-  badge: { color: '#dcff91', fontWeight: '700', flexShrink: 1 },
   content: { padding: 18, paddingBottom: 92, gap: 12 },
   metrics: { flexDirection: 'row', gap: 8 },
-  metric: { flex: 1, backgroundColor: '#242c23', padding: 12, borderRadius: 12, gap: 5 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, paddingVertical: 12, borderBottomWidth: 1, borderColor: '#313a2f' },
   rowText: { flex: 1, gap: 4 },
-  button: { minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: '#242c23', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10 },
-  buttonText: { color: '#f4f7ef', fontWeight: '700' },
-  primary: { backgroundColor: '#d4fa87' },
-  primaryText: { color: '#172015' },
   backButton: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 36, paddingHorizontal: 4 },
   backButtonText: { color: '#d4fa87', fontSize: 30, lineHeight: 32, fontWeight: '400' },
   backButtonLabel: { color: '#d4fa87', fontSize: 14, fontWeight: '800' },
@@ -402,5 +423,4 @@ const styles = StyleSheet.create({
   roleText: { color: '#d8e2d4', fontSize: 12, fontWeight: '800' },
   roleTextActive: { color: '#172015' },
   field: { gap: 6 },
-  input: { color: '#f4f7ef', backgroundColor: '#242c23', minHeight: 48, paddingHorizontal: 12, borderRadius: 10 },
 });

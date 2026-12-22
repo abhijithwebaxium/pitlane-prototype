@@ -20,6 +20,7 @@ import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as OperationsRouteImport } from './routes/operations'
 import { Route as PlatformRouteImport } from './routes/platform'
 import { Route as ProcurementRouteImport } from './routes/procurement'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ShopsRouteImport } from './routes/shops'
 import { Route as SubscriptionsRouteImport } from './routes/subscriptions'
 import { Route as TicketsRouteImport } from './routes/tickets'
@@ -79,6 +80,11 @@ const ProcurementRoute = ProcurementRouteImport.update({
   path: '/procurement',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ShopsRoute = ShopsRouteImport.update({
   id: '/shops',
   path: '/shops',
@@ -107,6 +113,7 @@ export interface FileRoutesByFullPath {
   '/operations': typeof OperationsRoute
   '/platform': typeof PlatformRoute
   '/procurement': typeof ProcurementRoute
+  '/settings': typeof SettingsRoute
   '/shops': typeof ShopsRoute
   '/subscriptions': typeof SubscriptionsRoute
   '/tickets': typeof TicketsRoute
@@ -123,6 +130,7 @@ export interface FileRoutesByTo {
   '/operations': typeof OperationsRoute
   '/platform': typeof PlatformRoute
   '/procurement': typeof ProcurementRoute
+  '/settings': typeof SettingsRoute
   '/shops': typeof ShopsRoute
   '/subscriptions': typeof SubscriptionsRoute
   '/tickets': typeof TicketsRoute
@@ -140,6 +148,7 @@ export interface FileRoutesById {
   '/operations': typeof OperationsRoute
   '/platform': typeof PlatformRoute
   '/procurement': typeof ProcurementRoute
+  '/settings': typeof SettingsRoute
   '/shops': typeof ShopsRoute
   '/subscriptions': typeof SubscriptionsRoute
   '/tickets': typeof TicketsRoute
@@ -158,6 +167,7 @@ export interface FileRouteTypes {
     | '/operations'
     | '/platform'
     | '/procurement'
+    | '/settings'
     | '/shops'
     | '/subscriptions'
     | '/tickets'
@@ -174,6 +184,7 @@ export interface FileRouteTypes {
     | '/operations'
     | '/platform'
     | '/procurement'
+    | '/settings'
     | '/shops'
     | '/subscriptions'
     | '/tickets'
@@ -190,6 +201,7 @@ export interface FileRouteTypes {
     | '/operations'
     | '/platform'
     | '/procurement'
+    | '/settings'
     | '/shops'
     | '/subscriptions'
     | '/tickets'
@@ -207,6 +219,7 @@ export interface RootRouteChildren {
   OperationsRoute: typeof OperationsRoute
   PlatformRoute: typeof PlatformRoute
   ProcurementRoute: typeof ProcurementRoute
+  SettingsRoute: typeof SettingsRoute
   ShopsRoute: typeof ShopsRoute
   SubscriptionsRoute: typeof SubscriptionsRoute
   TicketsRoute: typeof TicketsRoute
@@ -291,6 +304,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProcurementRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/shops': {
       id: '/shops'
       path: '/shops'
@@ -327,6 +347,7 @@ const rootRouteChildren: RootRouteChildren = {
   OperationsRoute: OperationsRoute,
   PlatformRoute: PlatformRoute,
   ProcurementRoute: ProcurementRoute,
+  SettingsRoute: SettingsRoute,
   ShopsRoute: ShopsRoute,
   SubscriptionsRoute: SubscriptionsRoute,
   TicketsRoute: TicketsRoute,
@@ -334,4 +355,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-

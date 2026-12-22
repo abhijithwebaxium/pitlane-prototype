@@ -1,3 +1,8 @@
+import { WorkspaceSelect } from '../WorkspaceSelect';
+import { AppIcon } from '../AppIcon';
+import { DataTable, WorkspaceTabs } from '../workspace-ui';
+import { useToastFeedback } from '../toasts';
+import { AnimatedSurface, Button, CreateModal } from '../animated-ui';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { getVendors, createVendor, getPurchaseOrders, createPurchaseOrder, receivePurchaseOrder, updatePurchaseOrder, getProducts } from '../api';
@@ -30,6 +35,7 @@ function ProcurementPage() {
   const [poDelivery, setPoDelivery] = useState('');
   const [poNotes, setPoNotes] = useState('');
   const [poItems, setPoItems] = useState<{ productId: string; quantity: string; unitPrice: string }[]>([{ productId: '', quantity: '', unitPrice: '' }]);
+  useToastFeedback(error, setError, notice, setNotice, showVendorForm || showPOForm);
 
   useEffect(() => {
     if (!isLoggedIn()) { navigate({ to: '/login' }); return; }
@@ -37,19 +43,19 @@ function ProcurementPage() {
     load();
   }, []);
 
-  const load = async () => {
-    setLoading(true); setError('');
+  const load = async (showLoading = true) => {
+    if (showLoading) setLoading(true); setError('');
     try {
       const [v, p, o] = await Promise.all([getVendors(shopId), getProducts(shopId), getPurchaseOrders(shopId)]);
       setVendors(Array.isArray(v) ? v : []);
       setProducts(p.data);
       setPos(o.data);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load'); }
-    finally { setLoading(false); }
+    finally { if (showLoading) setLoading(false); }
   };
 
   const run = async (action: () => Promise<unknown>, message: string) => {
-    try { setError(''); await action(); setNotice(message); await load(); }
+    try { setError(''); await action(); setNotice(message); await load(false); }
     catch (err) { setError(err instanceof Error ? err.message : 'Action failed'); }
   };
 
@@ -90,23 +96,21 @@ function ProcurementPage() {
 
   return (
     <section className="page">
-      <div className="pageHeader">
+      <AnimatedSurface className="pageHead">
         <div><p className="eyebrow">Procurement</p><h1>Purchase Orders & Vendors</h1></div>
-        <div className="tabs">
-          <button className={tab === 'orders' ? 'tabActive' : ''} onClick={() => setTab('orders')}>Orders ({pos.length})</button>
-          <button className={tab === 'vendors' ? 'tabActive' : ''} onClick={() => setTab('vendors')}>Vendors ({vendors.length})</button>
-          <button onClick={load}>↺</button>
-        </div>
-      </div>
-      {error && <p className="error">{error}</p>}
-      {notice && <p className="success">{notice}</p>}
+
+      </AnimatedSurface>
+      <WorkspaceTabs label="Procurement views" value={tab} onChange={setTab}
+        items={[{ value: 'orders', label: 'Orders (' + pos.length + ')' }, { value: 'vendors', label: 'Vendors (' + vendors.length + ')' }]}>
+
+
+
 
       {tab === 'vendors' && <>
         <div className="filterRow">
-          <button className="primary" onClick={() => setShowVendorForm(v => !v)}>+ Add vendor</button>
+          <Button className="btn-primary" onClick={() => { setError(''); setShowVendorForm(true); }}><AppIcon name="plus" /> Add vendor</Button>
         </div>
-        {showVendorForm && (
-          <div className="panel formCard">
+        <CreateModal open={showVendorForm} title="New vendor" error={error} onClose={() => setShowVendorForm(false)}>
             <div className="formGrid">
               <label>Vendor name<input value={vName} onChange={e => setVName(e.target.value)} /></label>
               <label>Contact person<input value={vContact} onChange={e => setVContact(e.target.value)} /></label>
@@ -114,56 +118,52 @@ function ProcurementPage() {
               <label>Email<input value={vEmail} onChange={e => setVEmail(e.target.value)} /></label>
             </div>
             <div className="formActions">
-              <button className="primary" onClick={handleCreateVendor}>Add vendor</button>
-              <button onClick={() => setShowVendorForm(false)}>Cancel</button>
+              <Button className="btn-primary" onClick={handleCreateVendor}>Add vendor</Button>
+              <Button onClick={() => setShowVendorForm(false)}>Cancel</Button>
             </div>
-          </div>
-        )}
-        {vendors.length === 0 && <div className="panel"><p className="muted empty">No vendors yet.</p></div>}
-        <table className="dataTable">
+          </CreateModal>
+        {vendors.length === 0 && <AnimatedSurface className="panel"><p className="muted empty">No vendors yet.</p></AnimatedSurface>}
+        <DataTable>
           <thead><tr><th>Name</th><th>Contact</th><th>Phone</th><th>Email</th></tr></thead>
           <tbody>
             {vendors.map((v: any) => (
               <tr key={v.id}><td><strong>{v.name}</strong></td><td>{v.contactName ?? '—'}</td><td>{v.phone ?? '—'}</td><td>{v.email ?? '—'}</td></tr>
             ))}
           </tbody>
-        </table>
+        </DataTable>
       </>}
 
       {tab === 'orders' && <>
         <div className="filterRow">
-          <button className="primary" onClick={() => setShowPOForm(v => !v)}>+ New purchase order</button>
+          <Button className="btn-primary" onClick={() => { setError(''); setShowPOForm(true); }}><AppIcon name="plus" /> New purchase order</Button>
         </div>
-        {showPOForm && (
-          <div className="panel formCard">
-            <h3>New Purchase Order</h3>
+        <CreateModal open={showPOForm} title="New purchase order" error={error} onClose={() => setShowPOForm(false)}>
             <div className="formGrid">
-              <label>Vendor<select value={poVendorId} onChange={e => setPoVendorId(e.target.value)}>
+              <label>Vendor<WorkspaceSelect value={poVendorId} onValueChange={value => setPoVendorId(value)}>
                 <option value="">Select vendor</option>
                 {vendors.map((v: any) => <option key={v.id} value={v.id}>{v.name}</option>)}
-              </select></label>
+              </WorkspaceSelect></label>
               <label>Expected delivery<input type="date" value={poDelivery} onChange={e => setPoDelivery(e.target.value)} /></label>
             </div>
             <label>Notes<textarea value={poNotes} onChange={e => setPoNotes(e.target.value)} rows={2} /></label>
             <h4>Items</h4>
             {poItems.map((item, i) => (
               <div key={i} className="formGrid poItemRow">
-                <select value={item.productId} onChange={e => { const copy = [...poItems]; copy[i].productId = e.target.value; setPoItems(copy); }}>
+                <WorkspaceSelect value={item.productId} onValueChange={value => { const copy = [...poItems]; copy[i].productId = value; setPoItems(copy); }}>
                   <option value="">Select product</option>
                   {products.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
+                </WorkspaceSelect>
                 <input type="number" placeholder="Qty" value={item.quantity} onChange={e => { const copy = [...poItems]; copy[i].quantity = e.target.value; setPoItems(copy); }} />
                 <input type="number" placeholder="Unit price" value={item.unitPrice} onChange={e => { const copy = [...poItems]; copy[i].unitPrice = e.target.value; setPoItems(copy); }} />
-                <button onClick={() => setPoItems(poItems.filter((_, j) => j !== i))}>✕</button>
+                <Button onClick={() => setPoItems(poItems.filter((_, j) => j !== i))}><AppIcon name="x" /></Button>
               </div>
             ))}
-            <button onClick={() => setPoItems([...poItems, { productId: '', quantity: '', unitPrice: '' }])}>+ Add item</button>
+            <Button onClick={() => setPoItems([...poItems, { productId: '', quantity: '', unitPrice: '' }])}><AppIcon name="plus" /> Add item</Button>
             <div className="formActions">
-              <button className="primary" onClick={handleCreatePO}>Create PO</button>
-              <button onClick={() => setShowPOForm(false)}>Cancel</button>
+              <Button className="btn-primary" onClick={handleCreatePO}>Create PO</Button>
+              <Button onClick={() => setShowPOForm(false)}>Cancel</Button>
             </div>
-          </div>
-        )}
+          </CreateModal>
         <div className="splitLayout">
           <div className="listPane">
             {pos.length === 0 && <p className="muted empty">No purchase orders.</p>}
@@ -182,14 +182,14 @@ function ProcurementPage() {
             ))}
           </div>
           {selectedPO && (
-            <div className="detailPane">
+            <AnimatedSurface className="detailPane">
               <h2>{selectedPO.poNumber}</h2>
               <p><strong>Vendor:</strong> {selectedPO.vendor?.name}</p>
               <p><strong>Status:</strong> <span className={`badge badge-${selectedPO.status.toLowerCase().replace('_','-')}`}>{selectedPO.status}</span></p>
               <p><strong>Total:</strong> ₹{Number(selectedPO.totalAmount).toLocaleString()}</p>
               {selectedPO.expectedDeliveryDate && <p><strong>Expected:</strong> {new Date(selectedPO.expectedDeliveryDate).toLocaleDateString()}</p>}
               <h3>Items</h3>
-              <table className="dataTable">
+              <DataTable>
                 <thead><tr><th>Product</th><th>Ordered</th><th>Received</th><th>Unit price</th></tr></thead>
                 <tbody>
                   {selectedPO.items?.map((item: any) => (
@@ -201,15 +201,16 @@ function ProcurementPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
               <div className="detailActions">
-                {selectedPO.status === 'DRAFT' && <button className="primary" onClick={() => markOrdered(selectedPO.id)}>Mark as ordered</button>}
-                {['ORDERED','PARTIALLY_RECEIVED'].includes(selectedPO.status) && <button className="primary" onClick={() => receive(selectedPO)}>Receive all</button>}
+                {selectedPO.status === 'DRAFT' && <Button className="btn-primary" onClick={() => markOrdered(selectedPO.id)}>Mark as ordered</Button>}
+                {['ORDERED','PARTIALLY_RECEIVED'].includes(selectedPO.status) && <Button className="btn-primary" onClick={() => receive(selectedPO)}>Receive all</Button>}
               </div>
-            </div>
+            </AnimatedSurface>
           )}
         </div>
       </>}
+      </WorkspaceTabs>
     </section>
   );
 }

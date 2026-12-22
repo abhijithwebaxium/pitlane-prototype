@@ -1,3 +1,7 @@
+import { WorkspaceSelect } from '../WorkspaceSelect';
+import { AppIcon } from '../AppIcon';
+import { useToastFeedback } from '../toasts';
+import { AnimatedSurface, Button, CreateModal } from '../animated-ui';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { getBookings, createBooking, updateBooking, getCustomers, getVehicles, getServices } from '../api';
@@ -32,6 +36,7 @@ function BookingsPage() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [notes, setNotes] = useState('');
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
+  useToastFeedback(error, setError, notice, setNotice, showCreate);
 
   useEffect(() => {
     if (!isLoggedIn()) { navigate({ to: '/login' }); return; }
@@ -39,8 +44,8 @@ function BookingsPage() {
     load();
   }, [statusFilter]);
 
-  const load = async () => {
-    setLoading(true); setError('');
+  const load = async (showLoading = true) => {
+    if (showLoading) setLoading(true); setError('');
     try {
       const params: Record<string, string> = {};
       if (statusFilter) params.status = statusFilter;
@@ -55,11 +60,11 @@ function BookingsPage() {
       setVehicles(Array.isArray(v) ? v : (v as any).data ?? []);
       setServices(Array.isArray(s) ? s : []);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load'); }
-    finally { setLoading(false); }
+    finally { if (showLoading) setLoading(false); }
   };
 
   const run = async (action: () => Promise<unknown>, message: string) => {
-    try { setError(''); await action(); setNotice(message); await load(); }
+    try { setError(''); await action(); setNotice(message); await load(false); }
     catch (err) { setError(err instanceof Error ? err.message : 'Action failed'); }
   };
 
@@ -89,38 +94,36 @@ function BookingsPage() {
 
   return (
     <section className="page">
-      <div className="pageHeader">
+      <AnimatedSurface className="pageHead">
         <div><p className="eyebrow">Shop operations</p><h1>Bookings</h1><p>{total} total bookings</p></div>
-        <div className="headerActions">
-          <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+        <div className="pageHeadRight">
+          <WorkspaceSelect value={statusFilter} onValueChange={value => setStatusFilter(value)}>
             <option value="">All statuses</option>
             {['PENDING','CONFIRMED','REJECTED','CANCELLED','COMPLETED'].map(s => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <button className="primary" onClick={() => setShowCreate(v => !v)}>+ New booking</button>
-          <button onClick={load}>↺</button>
+          </WorkspaceSelect>
+          <Button className="btn-primary" onClick={() => { setError(''); setShowCreate(true); }}><AppIcon name="plus" /> New booking</Button>
+          <Button onClick={() => void load()} aria-label="Refresh"><AppIcon name="refresh-cw" /></Button>
         </div>
-      </div>
-      {error && <p className="error">{error}</p>}
-      {notice && <p className="success">{notice}</p>}
+      </AnimatedSurface>
 
-      {showCreate && (
-        <div className="panel formCard">
-          <h3>New booking</h3>
+
+
+      <CreateModal open={showCreate} title="New booking" error={error} onClose={() => setShowCreate(false)}>
           <div className="formGrid">
             <label>Scheduled date/time<input type="datetime-local" value={scheduledAt} onChange={e => setScheduledAt(e.target.value)} /></label>
-            <label>Source<select value={source} onChange={e => setSource(e.target.value)}>
+            <label>Source<WorkspaceSelect value={source} onValueChange={value => setSource(value)}>
               {['WALK_IN','PHONE','WHATSAPP','WEB','APP'].map(s => <option key={s} value={s}>{s}</option>)}
-            </select></label>
+            </WorkspaceSelect></label>
           </div>
           <div className="formGrid">
-            <label>Existing customer (optional)<select value={customerId} onChange={e => { setCustomerId(e.target.value); setVehicleId(''); }}>
+            <label>Existing customer (optional)<WorkspaceSelect value={customerId} onValueChange={value => { setCustomerId(value); setVehicleId(''); }}>
               <option value="">Walk-in / new</option>
               {customers.map((c: any) => <option key={c.id} value={c.id}>{c.name} · {c.phone}</option>)}
-            </select></label>
-            {customerId && <label>Vehicle<select value={vehicleId} onChange={e => setVehicleId(e.target.value)}>
+            </WorkspaceSelect></label>
+            {customerId && <label>Vehicle<WorkspaceSelect value={vehicleId} onValueChange={value => setVehicleId(value)}>
               <option value="">Select vehicle</option>
               {vehicles.filter((v: any) => v.customer?.id === customerId || (v as any).customerId === customerId).map((v: any) => <option key={v.id} value={v.id}>{v.registrationNumber} · {v.make} {v.model}</option>)}
-            </select></label>}
+            </WorkspaceSelect></label>}
           </div>
           {!customerId && <div className="formGrid">
             <label>Customer name<input value={customerName} onChange={e => setCustomerName(e.target.value)} /></label>
@@ -133,13 +136,12 @@ function BookingsPage() {
           </label>
           <label>Notes<textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} /></label>
           <div className="formActions">
-            <button className="primary" onClick={handleCreate}>Create booking</button>
-            <button onClick={() => setShowCreate(false)}>Cancel</button>
+            <Button className="btn-primary" onClick={handleCreate}>Create booking</Button>
+            <Button onClick={() => setShowCreate(false)}>Cancel</Button>
           </div>
-        </div>
-      )}
+        </CreateModal>
 
-      {bookings.length === 0 && <div className="panel"><p className="muted empty">No bookings match the current filter.</p></div>}
+      {bookings.length === 0 && <AnimatedSurface className="panel"><p className="muted empty">No bookings match the current filter.</p></AnimatedSurface>}
       <div className="cardList">
         {bookings.map(b => (
           <div className="card" key={b.id}>
@@ -148,18 +150,18 @@ function BookingsPage() {
               <span className={`badge badge-${STATUS_COLORS[b.status] ?? 'gray'}`}>{b.status}</span>
             </div>
             <div className="cardMeta">
-              <span>📅 {new Date(b.scheduledAt).toLocaleString()}</span>
-              <span>📌 {b.source}</span>
-              {b.vehicle && <span>🚗 {b.vehicle.registrationNumber}</span>}
+              <span><AppIcon name="calendar" /> {new Date(b.scheduledAt).toLocaleString()}</span>
+              <span><AppIcon name="map-pin" /> {b.source}</span>
+              {b.vehicle && <span><AppIcon name="forklift" /> {b.vehicle.registrationNumber}</span>}
             </div>
             {b.services?.length > 0 && <div className="cardTags">{b.services.map((s: any) => <span key={s.id} className="tag">{s.service?.name ?? s.serviceId}</span>)}</div>}
             {b.notes && <p className="cardNote">{b.notes}</p>}
             <div className="cardActions">
               {b.status === 'PENDING' && <>
-                <button className="primary" onClick={() => confirm(b.id)}>Confirm</button>
-                <button onClick={() => reject(b.id)}>Reject</button>
+                <Button className="btn-primary" onClick={() => confirm(b.id)}>Confirm</Button>
+                <Button onClick={() => reject(b.id)}>Reject</Button>
               </>}
-              {b.status === 'CONFIRMED' && <button onClick={() => cancel(b.id)}>Cancel</button>}
+              {b.status === 'CONFIRMED' && <Button onClick={() => cancel(b.id)}>Cancel</Button>}
             </div>
           </div>
         ))}

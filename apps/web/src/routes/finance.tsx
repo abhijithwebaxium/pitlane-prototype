@@ -1,3 +1,8 @@
+import { WorkspaceSelect } from '../WorkspaceSelect';
+import { AppIcon } from '../AppIcon';
+import { DataTable, WorkspaceTabs } from '../workspace-ui';
+import { useToastFeedback } from '../toasts';
+import { AnimatedSurface, Button, CreateModal } from '../animated-ui';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { getInvoices, getPayments, getExpenses, createExpense, getFinanceReport } from '../api';
@@ -27,6 +32,7 @@ function FinancePage() {
   const [expAmount, setExpAmount] = useState('');
   const [expPaidAt, setExpPaidAt] = useState('');
   const [expReference, setExpReference] = useState('');
+  useToastFeedback(error, setError, notice, setNotice, showExpenseForm);
 
   useEffect(() => {
     if (!isLoggedIn()) { navigate({ to: '/login' }); return; }
@@ -34,8 +40,8 @@ function FinancePage() {
     load();
   }, [tab, from, to, statusFilter]);
 
-  const load = async () => {
-    setLoading(true); setError('');
+  const load = async (showLoading = true) => {
+    if (showLoading) setLoading(true); setError('');
     try {
       if (tab === 'report') {
         setReport(await getFinanceReport(shopId, from || undefined, to || undefined));
@@ -58,11 +64,11 @@ function FinancePage() {
         setExpenses(r.data);
       }
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load'); }
-    finally { setLoading(false); }
+    finally { if (showLoading) setLoading(false); }
   };
 
   const run = async (action: () => Promise<unknown>, message: string) => {
-    try { setError(''); await action(); setNotice(message); await load(); }
+    try { setError(''); await action(); setNotice(message); await load(false); }
     catch (err) { setError(err instanceof Error ? err.message : 'Action failed'); }
   };
 
@@ -78,32 +84,30 @@ function FinancePage() {
     setShowExpenseForm(false);
   }, 'Expense recorded');
 
-  if (loading) return <section className="page"><p className="muted loading">Loading finance data…</p></section>;
-
   return (
     <section className="page">
-      <div className="pageHeader">
+      <AnimatedSurface className="pageHead">
         <div><p className="eyebrow">Shop finance</p><h1>Finance</h1></div>
-        <div className="tabs">
-          {(['report','invoices','payments','expenses'] as const).map(t => (
-            <button key={t} className={tab === t ? 'tabActive' : ''} onClick={() => setTab(t)}>{t.charAt(0).toUpperCase() + t.slice(1)}</button>
-          ))}
-          <button onClick={load}>↺</button>
-        </div>
-      </div>
-      {error && <p className="error">{error}</p>}
-      {notice && <p className="success">{notice}</p>}
+
+      </AnimatedSurface>
+      <WorkspaceTabs label="Finance views" value={tab} onChange={setTab} actions={<Button className="btn-ghost btn-sm" onClick={() => void load()}>Refresh</Button>}
+        items={[{ value: 'report', label: 'Report' }, { value: 'invoices', label: 'Invoices' }, { value: 'payments', label: 'Payments' }, { value: 'expenses', label: 'Expenses' }]}>
+
+
+
 
       <div className="filterRow">
         <label>From<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>To<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
-        {tab === 'invoices' && <label>Status<select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+        {tab === 'invoices' && <label>Status<WorkspaceSelect value={statusFilter} onValueChange={value => setStatusFilter(value)}>
           <option value="">All</option>
           {['OPEN','PARTIALLY_PAID','PAID','VOID'].map(s => <option key={s} value={s}>{s}</option>)}
-        </select></label>}
+        </WorkspaceSelect></label>}
       </div>
 
-      {tab === 'report' && report && (
+      {loading && <p className="muted loading" role="status">Loading finance data…</p>}
+
+      {!loading && tab === 'report' && report && (
         <div>
           <div className="statsGrid">
             <div className="statCard"><span className="statLabel">Revenue (invoiced)</span><span className="statValue">₹{Number(report.revenue).toLocaleString()}</span></div>
@@ -119,10 +123,10 @@ function FinancePage() {
         </div>
       )}
 
-      {tab === 'invoices' && (
-        <div className="panel">
+      {!loading && tab === 'invoices' && (
+        <AnimatedSurface className="panel">
           {invoices.length === 0 && <p className="muted empty">No invoices.</p>}
-          <table className="dataTable">
+          <DataTable>
             <thead><tr><th>Invoice #</th><th>Customer</th><th>Vehicle</th><th>Total</th><th>Paid</th><th>Status</th><th>Date</th></tr></thead>
             <tbody>
               {invoices.map((inv: any) => (
@@ -137,14 +141,14 @@ function FinancePage() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+          </DataTable>
+        </AnimatedSurface>
       )}
 
-      {tab === 'payments' && (
-        <div className="panel">
+      {!loading && tab === 'payments' && (
+        <AnimatedSurface className="panel">
           {payments.length === 0 && <p className="muted empty">No payments.</p>}
-          <table className="dataTable">
+          <DataTable>
             <thead><tr><th>Customer</th><th>Amount</th><th>Method</th><th>Reference</th><th>Date</th></tr></thead>
             <tbody>
               {payments.map((p: any) => (
@@ -157,18 +161,17 @@ function FinancePage() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+          </DataTable>
+        </AnimatedSurface>
       )}
 
-      {tab === 'expenses' && (
-        <div className="panel">
+      {!loading && tab === 'expenses' && (
+        <AnimatedSurface className="panel">
           <div className="sectionTitle">
             <h2>Expenses</h2>
-            <button className="primary" onClick={() => setShowExpenseForm(v => !v)}>+ Add expense</button>
+            <Button className="btn-primary" onClick={() => { setError(''); setShowExpenseForm(true); }}><AppIcon name="plus" /> Add expense</Button>
           </div>
-          {showExpenseForm && (
-            <div className="formCard">
+          <CreateModal open={showExpenseForm} title="Record expense" error={error} onClose={() => setShowExpenseForm(false)}>
               <div className="formGrid">
                 <label>Category<input value={expCategory} onChange={e => setExpCategory(e.target.value)} placeholder="e.g. Supplies" /></label>
                 <label>Description<input value={expDescription} onChange={e => setExpDescription(e.target.value)} /></label>
@@ -177,13 +180,12 @@ function FinancePage() {
                 <label>Reference<input value={expReference} onChange={e => setExpReference(e.target.value)} placeholder="Receipt #, etc." /></label>
               </div>
               <div className="formActions">
-                <button className="primary" onClick={handleAddExpense}>Add expense</button>
-                <button onClick={() => setShowExpenseForm(false)}>Cancel</button>
+                <Button className="btn-primary" onClick={handleAddExpense}>Add expense</Button>
+                <Button onClick={() => setShowExpenseForm(false)}>Cancel</Button>
               </div>
-            </div>
-          )}
+            </CreateModal>
           {expenses.length === 0 && <p className="muted empty">No expenses recorded.</p>}
-          <table className="dataTable">
+          <DataTable>
             <thead><tr><th>Category</th><th>Description</th><th>Amount</th><th>Reference</th><th>Date</th><th>By</th></tr></thead>
             <tbody>
               {expenses.map((e: any) => (
@@ -197,9 +199,10 @@ function FinancePage() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+          </DataTable>
+        </AnimatedSurface>
       )}
+      </WorkspaceTabs>
     </section>
   );
 }

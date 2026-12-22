@@ -1,0 +1,237 @@
+.appShell {
+  --workspace-radius: var(--r-md);
+  --workspace-inset: var(--s4);
+  --workspace-gap: var(--s4);
+  --workspace-heading: clamp(2rem, 3.5vw, 3.25rem);
+  --workspace-title: 1.1rem;
+}
+.appShell .mainContent, .appShell .pageWrapper { min-width: 0; }
+.appIcon { display: inline-block; flex-shrink: 0; vertical-align: -0.15em; }
+.appShell .pageWrapper { max-width: 1768px; padding: clamp(18px, 2.1vw, 34px); }
+
+[data-theme='light'] .appShell .mainContent { background: color-mix(in srgb, var(--surface-3) 76%, var(--bg)); }
+[data-theme='light'] .appShell .sidebar { background: var(--surface-3); }
+[data-theme='light'] .appShell .sidebar .navItem.active {
+  background: color-mix(in srgb, var(--accent) 26%, var(--surface-3));
+  color: var(--text);
+}
+[data-theme='light'] .appShell .eyebrow { color: var(--accent-text); }
+
+.appShell .pageHead { gap: var(--workspace-gap); margin-bottom: var(--workspace-gap); }
+.appShell .pageHead h1 { font-size: var(--workspace-heading); line-height: 1.1; }
+.pageHead > div:first-child:not(.pageHeadRight) { min-width: 0; }
+.pageHeadRight > :is(input, select, .workspaceSelectTrigger) { width: auto; max-width: 100%; margin: 0; }
+.pageHeadRight > :is(select, .workspaceSelectTrigger) { min-width: 9rem; }
+
+.appShell :is(.panel, .card, .quickAction, .listPane, .detailPane, .appearancePanel, .metricStrip) {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--workspace-radius);
+  min-width: 0;
+}
+.appShell :is(.panel, .card, .detailPane, .appearancePanel) { padding: var(--workspace-inset); }
+.appShell .panel { margin-top: var(--workspace-gap); }
+.appShell :is(.panelHead, .sectionTitle) { gap: var(--s3); margin-bottom: var(--s3); }
+.appShell :is(.panelTitle, .sectionTitle h2, .detailHeader h2) { font-size: var(--workspace-title); font-weight: 750; }
+.appShell :is(.emptyState, .muted.empty) { color: var(--text-muted); text-align: center; }
+.appShell .muted.empty { padding: var(--s6) var(--s4); }
+.appShell .loading { color: var(--text-muted); padding: var(--s5) 0; }
+.appShell .dt td:last-child { white-space: normal; }
+.appShell .dt td code {
+  padding: 3px 6px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--accent) 19%, var(--surface-2));
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.appShell .btn-ghost:not(.btn-icon) {
+  background: var(--surface-2);
+  border-color: var(--border-2);
+  color: var(--text);
+}
+.appShell .btn-ghost:not(.btn-icon):hover { background: var(--surface-hover); }
+.appShell .filterRow {
+  padding: var(--s3) var(--workspace-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--workspace-radius);
+  background: var(--surface-2);
+  margin-bottom: var(--workspace-gap);
+}
+.appShell .filterRow > :is(input, select, .workspaceSelectTrigger) { width: auto; max-width: 100%; margin: 0; }
+
+.appShell :is(.metricStrip, .metricsGrid, .statsGrid) {
+  display: grid;
+  grid-template-columns: repeat(var(--metric-columns, 3), minmax(0, 1fr));
+  gap: var(--s3) 0;
+  padding: var(--s4) 0;
+  margin-bottom: var(--workspace-gap);
+  border: 1px solid var(--border);
+  border-radius: var(--workspace-radius);
+  background: var(--surface-2);
+}
+.appShell .metricsGrid { --metric-columns: 6; }
+.appShell .metricsGrid[data-columns='5'] { --metric-columns: 5; }
+.appShell :is(.statsGrid, .metricsGrid[data-columns='4']) { --metric-columns: 4; }
+.appShell .statsGrid.compact { --metric-columns: 2; }
+.appShell :is(.metricStripItem, .metricCard, .statCard) {
+  position: relative;
+  min-width: 0;
+  padding: 0 var(--s4);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.appShell :is(.metricStripItem, .metricCard, .statCard) + :is(.metricStripItem, .metricCard, .statCard) {
+  border-inline-start: 1px solid var(--border);
+}
+.appShell :is(.metricStripItem, .metricCard) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  column-gap: var(--s3);
+}
+.appShell .metricStripItem { display: flex; }
+.appShell .metricStripItem strong { display: block; }
+.appShell .metricStripItem div > span { display: block; margin-top: 3px; }
+.appShell .metricCard::before { content: none; }
+.appShell .metricCard .metricIcon {
+  grid-row: span 2;
+  width: auto;
+  height: auto;
+  background: none;
+  color: var(--text-muted);
+  margin: 0;
+}
+.appShell .metricCard .metricIcon svg { width: 23px; height: 23px; }
+.metricStripIcon { display: inline-flex; color: var(--text-muted); flex-shrink: 0; }
+.appShell :is(.metricStripItem strong, .metricValue, .statValue) {
+  font-size: 1.65rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.appShell .metricCard .metricLabel { grid-column: 2; }
+.appShell :is(.metricStripItem div > span, .metricLabel, .statLabel) {
+  color: var(--text-muted);
+  font-size: .9rem;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.workspaceSearchField { position: relative; display: block; flex: 1 1 200px; min-width: 0; }
+.workspaceSearchIcon {
+  position: absolute;
+  inset-inline-start: 12px;
+  inset-block: 0;
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.workspaceSearchField input { margin: 0; padding-block: 8px; padding-inline: 36px 12px; }
+.workspaceSelectTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s1);
+  width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r);
+  background: var(--surface-1);
+  color: var(--text);
+  font: inherit;
+  font-size: calc(13rem / 14);
+  cursor: pointer;
+}
+.workspaceSelectValue { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspaceSelectChevron { display: inline-flex; flex: none; transform: rotate(90deg); color: var(--text-muted); }
+.workspaceSelectDropdown {
+  z-index: 1100;
+  min-width: min(var(--radix-select-trigger-width), var(--radix-select-content-available-width));
+  max-width: var(--radix-select-content-available-width);
+  max-height: var(--radix-select-content-available-height);
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r);
+  background: var(--surface-2);
+  box-shadow: 0 8px 24px rgba(0,0,0,.3);
+}
+.workspaceSelectOption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s2);
+  padding: 7px 9px;
+  border-radius: var(--r-sm);
+  color: var(--text);
+  outline: none;
+  cursor: pointer;
+}
+.workspaceSelectOption[data-highlighted] { background: var(--surface-3); }
+.workspaceSelectOption[data-disabled] { opacity: .45; cursor: default; }
+
+.workspaceTabBar {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  border-bottom: 1px solid var(--border-2);
+  margin-bottom: var(--s4);
+  padding-bottom: var(--s2);
+}
+.workspaceTabScroll { min-width: 0; max-width: 100%; overflow-x: auto; }
+.workspaceTabList {
+  --workspace-tab-active: color-mix(in srgb, var(--accent) 24%, var(--surface-2));
+  position: relative;
+  display: flex;
+  width: max-content;
+  gap: var(--s2);
+  padding: 3px;
+}
+[data-theme='light'] .workspaceTabList { --workspace-tab-active: color-mix(in srgb, var(--accent) 46%, var(--surface-2)); }
+.appShell .workspaceTabTrigger {
+  position: relative;
+  flex-shrink: 0;
+  background: transparent;
+  border-color: transparent;
+  border-radius: var(--r);
+  color: var(--text-muted);
+  min-height: 34px;
+  padding: 6px 13px;
+}
+.appShell .workspaceTabTrigger:hover, .appShell .workspaceTabTrigger[data-state='active'] { color: var(--text); }
+.workspaceTabTrigger[data-state='active'] { background-color: var(--workspace-tab-active); }
+.workspaceTabList > [data-slot='tabs-indicator'] { border-radius: var(--r); }
+.appShell :is(button, a, select):focus-visible { outline: 2px solid var(--accent-text, var(--accent)); outline-offset: 2px; }
+.workspaceTabActions { margin-inline-start: auto; flex-shrink: 0; }
+
+@media (max-width: 1120px) {
+  .appShell :is(.metricsGrid, .metricsGrid[data-columns]) { --metric-columns: 3; }
+}
+@media (max-width: 780px) {
+  .appShell .pageHead { align-items: flex-start; }
+  .appShell .statsGrid { --metric-columns: 2; }
+}
+@media (max-width: 540px) {
+  .appShell :is(.metricsGrid, .metricsGrid[data-columns]) { --metric-columns: 2; }
+  .appShell .metricCard { column-gap: var(--s2); padding-inline: var(--s3); }
+  .appShell .metricStripItem { padding-inline: var(--s2); gap: var(--s2); }
+  .appShell .metricStripIcon { display: none; }
+  .workspaceTabBar { flex-wrap: wrap; }
+}
+
+@media (min-width: 1000px) and (max-width: 1024px) {
+  .appShell { --sidebar: 200px; }
+  .appShell .sidebar :is(.logoText, .navSectionLabel, .userName, .userRole) { display: block; }
+  .appShell .sidebar .navItem { justify-content: flex-start; gap: var(--s3); }
+  .appShell .sidebar .navItem span { display: inline; }
+  .appShell .sidebar .userCard { justify-content: flex-start; }
+  .appShell .sidebar .navBadge { position: static; }
+}

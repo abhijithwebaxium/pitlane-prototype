@@ -1,3 +1,7 @@
+import { WorkspaceSelect } from '../WorkspaceSelect';
+import { AppIcon } from '../AppIcon';
+import { useToastFeedback } from '../toasts';
+import { AnimatedSurface, Button, CreateModal } from '../animated-ui';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { getLeads, getLead, createLead, updateLead, createFollowup, createQuote, updateQuote, convertLead, getMembers } from '../api';
@@ -10,6 +14,7 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 function CrmPage() {
+  const [leadAction, setLeadAction] = useState<'followup' | 'quote' | null>(null);
   const navigate = useNavigate();
   const shopId = getShopId();
   const [leads, setLeads] = useState<any[]>([]);
@@ -36,6 +41,7 @@ function CrmPage() {
   // Quote
   const [quoteAmount, setQuoteAmount] = useState('');
   const [quoteNote, setQuoteNote] = useState('');
+  useToastFeedback(error, setError, notice, setNotice, showCreate || leadAction !== null);
 
   useEffect(() => {
     if (!isLoggedIn()) { navigate({ to: '/login' }); return; }
@@ -43,8 +49,8 @@ function CrmPage() {
     load();
   }, [statusFilter]);
 
-  const load = async () => {
-    setLoading(true); setError('');
+  const load = async (showLoading = true) => {
+    if (showLoading) setLoading(true); setError('');
     try {
       const params: Record<string, string> = {};
       if (statusFilter) params.status = statusFilter;
@@ -52,11 +58,11 @@ function CrmPage() {
       setLeads(l.data);
       setMembers(Array.isArray(m) ? m : []);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load'); }
-    finally { setLoading(false); }
+    finally { if (showLoading) setLoading(false); }
   };
 
   const run = async (action: () => Promise<unknown>, message: string) => {
-    try { setError(''); await action(); setNotice(message); await load(); }
+    try { setError(''); await action(); setNotice(message); await load(false); }
     catch (err) { setError(err instanceof Error ? err.message : 'Action failed'); }
   };
 
@@ -77,13 +83,13 @@ function CrmPage() {
 
   const handleFollowup = (leadId: string) => run(async () => {
     await createFollowup(shopId, leadId, { note: followupNote, followUpAt: new Date(followupDate).toISOString() });
-    setFollowupNote(''); setFollowupDate('');
+    setFollowupNote(''); setFollowupDate(''); setLeadAction(null);
     const lead = await getLead(shopId, leadId); setSelectedLead(lead);
   }, 'Follow-up scheduled');
 
   const handleQuote = (leadId: string) => run(async () => {
     await createQuote(shopId, leadId, { amount: Number(quoteAmount), note: quoteNote || undefined });
-    setQuoteAmount(''); setQuoteNote('');
+    setQuoteAmount(''); setQuoteNote(''); setLeadAction(null);
     const lead = await getLead(shopId, leadId); setSelectedLead(lead);
   }, 'Quote created');
 
@@ -97,42 +103,39 @@ function CrmPage() {
 
   return (
     <section className="page">
-      <div className="pageHeader">
+      <AnimatedSurface className="pageHead">
         <div><p className="eyebrow">CRM</p><h1>Leads</h1></div>
-        <div className="headerActions">
-          <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+        <div className="pageHeadRight">
+          <WorkspaceSelect value={statusFilter} onValueChange={value => setStatusFilter(value)}>
             <option value="">All statuses</option>
             {['NEW','CONTACTED','INTERESTED','QUOTED','CONVERTED','LOST'].map(s => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <button className="primary" onClick={() => setShowCreate(v => !v)}>+ New lead</button>
-          <button onClick={load}>↺</button>
+          </WorkspaceSelect>
+          <Button className="btn-primary" onClick={() => { setError(''); setShowCreate(true); }}><AppIcon name="plus" /> New lead</Button>
+          <Button onClick={() => void load()} aria-label="Refresh"><AppIcon name="refresh-cw" /></Button>
         </div>
-      </div>
-      {error && <p className="error">{error}</p>}
-      {notice && <p className="success">{notice}</p>}
+      </AnimatedSurface>
 
-      {showCreate && (
-        <div className="panel formCard">
-          <h3>New lead</h3>
+
+
+      <CreateModal open={showCreate} title="New lead" error={error} onClose={() => setShowCreate(false)}>
           <div className="formGrid">
             <label>Name<input value={name} onChange={e => setName(e.target.value)} /></label>
             <label>Phone<input value={phone} onChange={e => setPhone(e.target.value)} /></label>
             <label>Email<input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
-            <label>Source<select value={source} onChange={e => setSource(e.target.value)}>
+            <label>Source<WorkspaceSelect value={source} onValueChange={value => setSource(value)}>
               {['WALK_IN','REFERRAL','SOCIAL_MEDIA','GOOGLE','PHONE','OTHER'].map(s => <option key={s} value={s}>{s}</option>)}
-            </select></label>
-            <label>Assign to<select value={assignedMembershipId} onChange={e => setAssignedMembershipId(e.target.value)}>
+            </WorkspaceSelect></label>
+            <label>Assign to<WorkspaceSelect value={assignedMembershipId} onValueChange={value => setAssignedMembershipId(value)}>
               <option value="">Unassigned</option>
               {members.map((m: any) => <option key={m.id} value={m.id}>{m.user.displayName} ({m.role})</option>)}
-            </select></label>
+            </WorkspaceSelect></label>
           </div>
           <label>Notes<textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} /></label>
           <div className="formActions">
-            <button className="primary" onClick={handleCreate}>Create lead</button>
-            <button onClick={() => setShowCreate(false)}>Cancel</button>
+            <Button className="btn-primary" onClick={handleCreate}>Create lead</Button>
+            <Button onClick={() => setShowCreate(false)}>Cancel</Button>
           </div>
-        </div>
-      )}
+        </CreateModal>
 
       <div className="splitLayout">
         <div className="listPane">
@@ -153,23 +156,23 @@ function CrmPage() {
         </div>
 
         {selectedLead && (
-          <div className="detailPane">
+          <AnimatedSurface className="detailPane">
             <div className="detailHeader">
               <h2>{selectedLead.name}</h2>
               <span className={`badge badge-${STATUS_COLORS[selectedLead.status] ?? 'gray'}`}>{selectedLead.status}</span>
             </div>
             <div className="detailMeta">
-              <span>📞 {selectedLead.phone}</span>
-              {selectedLead.email && <span>✉ {selectedLead.email}</span>}
-              <span>📌 {selectedLead.source}</span>
+              <span><AppIcon name="phone" /> {selectedLead.phone}</span>
+              {selectedLead.email && <span><AppIcon name="mail" /> {selectedLead.email}</span>}
+              <span><AppIcon name="map-pin" /> {selectedLead.source}</span>
             </div>
             {selectedLead.notes && <p className="detailNote">{selectedLead.notes}</p>}
             <div className="statusActions">
               {['CONTACTED','INTERESTED','QUOTED','LOST'].filter(s => s !== selectedLead.status).map(s => (
-                <button key={s} onClick={() => handleStatus(selectedLead.id, s)}>{s}</button>
+                <Button key={s} onClick={() => handleStatus(selectedLead.id, s)}>{s}</Button>
               ))}
               {selectedLead.status !== 'CONVERTED' && selectedLead.status !== 'LOST' && (
-                <button className="primary" onClick={() => handleConvert(selectedLead.id)}>Convert to customer</button>
+                <Button className="btn-primary" onClick={() => handleConvert(selectedLead.id)}>Convert to customer</Button>
               )}
             </div>
 
@@ -181,11 +184,14 @@ function CrmPage() {
                 {f.doneAt && <span className="badge badge-green">Done</span>}
               </div>
             ))}
-            <div className="formGrid">
-              <label>Note<input value={followupNote} onChange={e => setFollowupNote(e.target.value)} placeholder="Follow-up note" /></label>
-              <label>Date<input type="datetime-local" value={followupDate} onChange={e => setFollowupDate(e.target.value)} /></label>
-            </div>
-            <button className="primary" onClick={() => handleFollowup(selectedLead.id)} disabled={!followupNote || !followupDate}>Schedule follow-up</button>
+            <Button className="btn-primary" onClick={() => { setError(''); setLeadAction('followup'); }}>Schedule follow-up</Button>
+            <CreateModal open={leadAction === 'followup'} title="Schedule follow-up" error={error} onClose={() => setLeadAction(null)}>
+                <div className="formGrid">
+                  <label>Note<input value={followupNote} onChange={e => setFollowupNote(e.target.value)} placeholder="Follow-up note" /></label>
+                  <label>Date<input type="datetime-local" value={followupDate} onChange={e => setFollowupDate(e.target.value)} /></label>
+                </div>
+                <Button className="btn-primary" onClick={() => handleFollowup(selectedLead.id)} disabled={!followupNote || !followupDate}>Schedule follow-up</Button>
+              </CreateModal>
 
             <h3>Quotes ({selectedLead.quotes?.length ?? 0})</h3>
             {selectedLead.quotes?.map((q: any) => (
@@ -193,18 +199,21 @@ function CrmPage() {
                 <strong>₹{Number(q.amount).toLocaleString()}</strong>
                 <span className={`badge badge-${q.status.toLowerCase()}`}>{q.status}</span>
                 {q.status === 'DRAFT' && <>
-                  <button onClick={() => updateQuote(shopId, selectedLead.id, q.id, { status: 'SENT' }).then(() => openLead(selectedLead.id))}>Send</button>
-                  <button className="primary" onClick={() => updateQuote(shopId, selectedLead.id, q.id, { status: 'ACCEPTED' }).then(() => openLead(selectedLead.id))}>Accept</button>
-                  <button onClick={() => updateQuote(shopId, selectedLead.id, q.id, { status: 'REJECTED' }).then(() => openLead(selectedLead.id))}>Reject</button>
+                  <Button onClick={() => updateQuote(shopId, selectedLead.id, q.id, { status: 'SENT' }).then(() => openLead(selectedLead.id))}>Send</Button>
+                  <Button className="btn-primary" onClick={() => updateQuote(shopId, selectedLead.id, q.id, { status: 'ACCEPTED' }).then(() => openLead(selectedLead.id))}>Accept</Button>
+                  <Button onClick={() => updateQuote(shopId, selectedLead.id, q.id, { status: 'REJECTED' }).then(() => openLead(selectedLead.id))}>Reject</Button>
                 </>}
               </div>
             ))}
-            <div className="formGrid">
-              <label>Amount<input type="number" value={quoteAmount} onChange={e => setQuoteAmount(e.target.value)} placeholder="₹ amount" /></label>
-              <label>Note<input value={quoteNote} onChange={e => setQuoteNote(e.target.value)} placeholder="Optional note" /></label>
-            </div>
-            <button className="primary" onClick={() => handleQuote(selectedLead.id)} disabled={!quoteAmount}>Create quote</button>
-          </div>
+            <Button className="btn-primary" onClick={() => { setError(''); setLeadAction('quote'); }}>Create quote</Button>
+            <CreateModal open={leadAction === 'quote'} title="Create quote" error={error} onClose={() => setLeadAction(null)}>
+                <div className="formGrid">
+                  <label>Amount<input type="number" value={quoteAmount} onChange={e => setQuoteAmount(e.target.value)} placeholder="₹ amount" /></label>
+                  <label>Note<input value={quoteNote} onChange={e => setQuoteNote(e.target.value)} placeholder="Optional note" /></label>
+                </div>
+                <Button className="btn-primary" onClick={() => handleQuote(selectedLead.id)} disabled={!quoteAmount}>Create quote</Button>
+              </CreateModal>
+          </AnimatedSurface>
         )}
       </div>
     </section>

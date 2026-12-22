@@ -1,9 +1,11 @@
 import dotenv from 'dotenv';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
 dotenv.config({ path: resolve(process.cwd(), '.env') });
 dotenv.config({ path: resolve(process.cwd(), '.env.local'), override: false });
+dotenv.config({ path: fileURLToPath(new URL('../../../.env', import.meta.url)) });
 
 const schema = z.object({
   DATABASE_URL: z.string().min(1),
